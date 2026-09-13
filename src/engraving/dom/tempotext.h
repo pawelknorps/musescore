@@ -81,6 +81,8 @@ public:
 
     void updateTempo();
     void updateRelative();
+    /** Checks plain text for an explicit numeric metronome marking. */
+    static bool isMetronomeMark(const String& text);
 
     TDuration duration() const;
 
