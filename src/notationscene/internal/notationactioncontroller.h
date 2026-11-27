@@ -94,6 +94,7 @@ private:
     void doubleNoteInputDuration();
     void halveNoteInputDuration();
     void realtimeAdvance();
+    void toggleMidiRealtimeRecord();
 
     void toggleAccidental(AccidentalType type);
     void toggleArticulation(SymbolId articulationSymbolId);

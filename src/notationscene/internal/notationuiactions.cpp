@@ -2176,6 +2176,14 @@ const UiActionList NotationUiActions::s_actions = {
              TranslatableString("action", "Real-time advance"),
              IconCode::Code::METRONOME
              ),
+    UiAction("midi-realtime-record",
+             mu::context::UiCtxProjectOpened,
+             mu::context::CTX_NOTATION_OPENED,
+             TranslatableString("action", "MIDI Real-time Record"),
+             TranslatableString("action", "Toggle MIDI real-time recording"),
+             IconCode::Code::METRONOME,
+             Checkable::Yes
+             ),
     UiAction("note-longa",
              mu::context::UiCtxProjectOpened,
              mu::context::CTX_NOTATION_NOT_NOTE_INPUT_STAFF_TAB,

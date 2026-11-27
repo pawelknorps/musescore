@@ -40,6 +40,11 @@ public:
     virtual muse::async::Channel<std::vector<const Note*> > notesReceived() const = 0;
 
     virtual void onRealtimeAdvance() = 0;
+
+    virtual void armRecording() {}
+    virtual void stopRecording() {}
+    virtual bool isRecording() const { return false; }
+    virtual bool isRecordingArmed() const { return false; }
 };
 
 using INotationMidiInputPtr = std::shared_ptr<INotationMidiInput>;

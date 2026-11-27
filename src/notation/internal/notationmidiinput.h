@@ -22,7 +22,13 @@
 #ifndef MU_NOTATION_NOTATIONMIDIINPUT_H
 #define MU_NOTATION_NOTATIONMIDIINPUT_H
 
+#include <vector>
+#include <unordered_map>
+
 #include <QTimer>
+
+#include "midi/midievent.h"
+#include "engraving/editing/midirecorder.h"
 
 #include "modularity/ioc.h"
 #include "playback/iplaybackcontroller.h"
@@ -39,7 +45,7 @@ class Score;
 }
 
 namespace mu::notation {
-class NotationMidiInput : public INotationMidiInput, public muse::Contextable
+class NotationMidiInput : public INotationMidiInput, public muse::Contextable, public muse::async::Asyncable
 {
     muse::GlobalInject<INotationConfiguration> configuration;
     muse::ContextInject<playback::IPlaybackController> playbackController = { this };
@@ -53,6 +59,11 @@ public:
     muse::async::Channel<std::vector<const Note*> > notesReceived() const override;
 
     void onRealtimeAdvance() override;
+
+    void armRecording() override;
+    void stopRecording() override;
+    bool isRecording() const override;
+    bool isRecordingArmed() const override;
 
 private:
     mu::engraving::Score* score() const;
@@ -99,7 +110,15 @@ private:
     bool m_allowRealtimeRests = false;
 
     bool m_shouldDisableMetronome = false;
+    bool m_shouldDisableCountIn = false;
     bool m_holdingNotesInInputByDuration = false;
+
+    enum class RecordingModeState { Inactive, Armed, Recording };
+    RecordingModeState m_recordState = RecordingModeState::Inactive;
+    std::vector<mu::engraving::RecordedNote> m_recordedNotes;
+    struct ActiveMidiRecordNote { int velocity = 80; int startTick = 0; };
+    std::unordered_map<int, ActiveMidiRecordNote> m_recordingActiveNotes;
+    int m_recordingStartTick = 0;
 
     struct PlayingNote {
         bool isPreview = false;

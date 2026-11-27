@@ -77,6 +77,40 @@ NotationMidiInput::NotationMidiInput(IGetScore* getScore, INotationInteractionPt
 
 void NotationMidiInput::onMidiEventReceived(const muse::midi::Event& event)
 {
+    if (m_recordState != RecordingModeState::Inactive) {
+        Score* sc = score();
+        if (sc) {
+            const auto opcode = event.opcode();
+            const bool isNoteOn = (opcode == muse::midi::Event::Opcode::NoteOn && event.velocity7() > 0);
+            const bool isNoteOff = (opcode == muse::midi::Event::Opcode::NoteOff ||
+                                   (opcode == muse::midi::Event::Opcode::NoteOn && event.velocity7() == 0));
+
+            if (m_recordState == RecordingModeState::Armed && isNoteOn) {
+                m_recordState = RecordingModeState::Recording;
+            }
+
+            if (m_recordState == RecordingModeState::Recording) {
+                double playbackSecs = std::max(0.0, static_cast<double>(playbackController()->playbackPosition()) - 0.045);
+                int currentTick = sc->utime2utick(playbackSecs);
+                if (currentTick < m_recordingStartTick) {
+                    currentTick = m_recordingStartTick;
+                }
+
+                if (isNoteOn) {
+                    m_recordingActiveNotes[event.note()] = { event.velocity7(), currentTick };
+                } else if (isNoteOff) {
+                    auto it = m_recordingActiveNotes.find(event.note());
+                    if (it != m_recordingActiveNotes.end()) {
+                        int sTick = it->second.startTick;
+                        int dTick = std::max(1, currentTick - sTick);
+                        m_recordedNotes.push_back({ event.note(), it->second.velocity, sTick, dTick });
+                        m_recordingActiveNotes.erase(it);
+                    }
+                }
+            }
+        }
+    }
+
     if (event.isChannelVoice20()) {
         auto events = event.toMIDI10();
         for (auto& midi10event : events) {
@@ -158,8 +192,10 @@ void NotationMidiInput::doProcessEvents()
     std::vector<int> notesOff;
     ControllerEventMap controllers;
 
-    startNoteInputIfNeed();
-    bool isNoteInput = isNoteInputMode();
+    if (m_recordState == RecordingModeState::Inactive) {
+        startNoteInputIfNeed();
+    }
+    bool isNoteInput = (m_recordState == RecordingModeState::Inactive) && isNoteInputMode();
     bool isSoundPreview = !isNoteInput;
 
     if (isNoteInput && isInputByDuration()) {
@@ -206,12 +242,16 @@ void NotationMidiInput::doProcessEvents()
     }
 
     if (!notesOn.empty()) {
-        if (isNoteInput) {
-            playbackController()->seekElement(notesOn.front(), !useDurationAndVelocity /*flushSound*/);
-        }
+        if (m_recordState != RecordingModeState::Inactive) {
+            // Do not call playElements while sequence playback is active (prevents SIGSEGV on preview notes)
+        } else {
+            if (isNoteInput) {
+                playbackController()->seekElement(notesOn.front(), !useDurationAndVelocity /*flushSound*/);
+            }
 
-        const std::vector<const EngravingItem*> elements(notesOn.begin(), notesOn.end());
-        playbackController()->playElements(elements, makeNoteOnParams(useDurationAndVelocity), true);
+            const std::vector<const EngravingItem*> elements(notesOn.begin(), notesOn.end());
+            playbackController()->playElements(elements, makeNoteOnParams(useDurationAndVelocity), true);
+        }
         m_notesReceivedChannel.send(notesOn);
     }
 
@@ -558,3 +598,179 @@ bool NotationMidiInput::isNoteInputMode() const
 {
     return m_notationInteraction->noteInput()->isNoteInputMode();
 }
+
+void NotationMidiInput::armRecording()
+{
+    if (m_recordState != RecordingModeState::Inactive) {
+        return;
+    }
+    m_recordedNotes.clear();
+    m_recordingActiveNotes.clear();
+
+    if (!configuration()->isMetronomeEnabled()) {
+        enableMetronome();
+    }
+    if (!configuration()->isCountInEnabled()) {
+        playbackController()->toggleCountIn();
+        m_shouldDisableCountIn = true;
+    } else {
+        m_shouldDisableCountIn = false;
+    }
+
+    Score* sc = score();
+    m_recordingStartTick = sc ? std::max(0, sc->inputState().tick().ticks()) : 0;
+    m_recordState = RecordingModeState::Armed;
+    playbackController()->play();
+
+    playbackController()->isPlayingChanged().onReceive(this, [this](bool playing) {
+        if (!playing && m_recordState != RecordingModeState::Inactive) {
+            stopRecording();
+        }
+    }, muse::async::Asyncable::Mode::SetReplace);
+}
+
+void NotationMidiInput::stopRecording()
+{
+    if (m_recordState == RecordingModeState::Inactive) {
+        return;
+    }
+
+    RecordingModeState prevState = m_recordState;
+    m_recordState = RecordingModeState::Inactive;
+
+    Score* sc = score();
+    if (prevState == RecordingModeState::Recording && sc && !m_recordedNotes.empty()) {
+        double playbackSecs = std::max(0.0, static_cast<double>(playbackController()->playbackPosition()) - 0.045);
+        int endTick = sc->utime2utick(playbackSecs);
+        for (const auto& [pitch, activeNote] : m_recordingActiveNotes) {
+            int dTick = std::max(1, endTick - activeNote.startTick);
+            m_recordedNotes.push_back({ pitch, activeNote.velocity, activeNote.startTick, dTick });
+        }
+        m_recordingActiveNotes.clear();
+
+        if (playbackController()->isPlaying()) {
+            playbackController()->stop();
+        }
+
+        int gridTicks = 120; // 1/16 grid
+        staff_idx_t staffIdx = sc->inputState().staffIdx();
+        if ((staffIdx == muse::nidx || staffIdx >= sc->nstaves()) && sc->selection().element()) {
+            staffIdx = sc->selection().element()->staffIdx();
+        }
+        if (staffIdx == muse::nidx || staffIdx >= sc->nstaves()) {
+            staffIdx = 0;
+        }
+
+        Staff* st = sc->staff(staffIdx);
+        Part* part = st ? st->part() : nullptr;
+        bool isGrandStaff = (part && part->nstaves() >= 2);
+
+        if (isGrandStaff) {
+            staff_idx_t upperStaffIdx = part->staff(0)->idx();
+            staff_idx_t lowerStaffIdx = part->staff(1)->idx();
+            std::vector<mu::engraving::RecordedNote> upperNotes;
+            std::vector<mu::engraving::RecordedNote> lowerNotes;
+
+            // Adaptive hand-splitting: group simultaneous notes (within 60 ticks)
+            // and split at the largest interval gap (>= 8 semitones) so close chords
+            // like B3-D4-G4 stay together in the right hand above a low bass G2.
+            std::vector<mu::engraving::RecordedNote> sorted = m_recordedNotes;
+            std::sort(sorted.begin(), sorted.end(), [](const auto& a, const auto& b) {
+                if (std::abs(a.startTick - b.startTick) <= 60) {
+                    return a.pitch < b.pitch;
+                }
+                return a.startTick < b.startTick;
+            });
+
+            size_t i = 0;
+            while (i < sorted.size()) {
+                size_t j = i + 1;
+                int clusterStart = sorted[i].startTick;
+                while (j < sorted.size() && std::abs(sorted[j].startTick - clusterStart) <= 60) {
+                    ++j;
+                }
+                // Cluster is sorted[i .. j-1] sorted by pitch ascending
+                std::sort(sorted.begin() + i, sorted.begin() + j, [](const auto& a, const auto& b) {
+                    return a.pitch < b.pitch;
+                });
+
+                // Unify release across hands ONLY for long sustained chords (>= half note = 960 ticks)
+                // when the release gap is tiny (<= 150 ticks), preserving dotted rhythms (e.g. dotted 8th + 16th)
+                int maxClusterDur = 0;
+                for (size_t k = i; k < j; ++k) {
+                    maxClusterDur = std::max(maxClusterDur, sorted[k].durationTicks);
+                }
+                if (maxClusterDur >= 960) {
+                    for (size_t k = i; k < j; ++k) {
+                        if (maxClusterDur - sorted[k].durationTicks <= 150) {
+                            sorted[k].durationTicks = maxClusterDur;
+                        }
+                    }
+                }
+
+                int splitPitch = 60; // fallback C4
+                int maxGap = 0;
+                size_t splitIdx = j;
+                for (size_t k = i; k + 1 < j; ++k) {
+                    int gap = sorted[k + 1].pitch - sorted[k].pitch;
+                    if (gap > maxGap && sorted[k].pitch < 64 && sorted[k + 1].pitch >= 55) {
+                        maxGap = gap;
+                        splitIdx = k + 1;
+                    }
+                }
+
+                if (maxGap >= 8 && splitIdx < j) {
+                    for (size_t k = i; k < splitIdx; ++k) {
+                        lowerNotes.push_back(sorted[k]);
+                    }
+                    for (size_t k = splitIdx; k < j; ++k) {
+                        upperNotes.push_back(sorted[k]);
+                    }
+                } else {
+                    // Single note or tight cluster: decide by median pitch vs C4 (60)
+                    int medianPitch = sorted[i + (j - i) / 2].pitch;
+                    for (size_t k = i; k < j; ++k) {
+                        if (medianPitch >= 60) {
+                            upperNotes.push_back(sorted[k]);
+                        } else {
+                            lowerNotes.push_back(sorted[k]);
+                        }
+                    }
+                }
+                i = j;
+            }
+            if (!upperNotes.empty()) {
+                auto upperChords = mu::engraving::MidiRecorder::analyzeAndQuantize(upperNotes, gridTicks);
+                mu::engraving::MidiRecorder::writeToScore(sc, upperStaffIdx, m_recordingStartTick, upperChords);
+            }
+            if (!lowerNotes.empty()) {
+                auto lowerChords = mu::engraving::MidiRecorder::analyzeAndQuantize(lowerNotes, gridTicks);
+                mu::engraving::MidiRecorder::writeToScore(sc, lowerStaffIdx, m_recordingStartTick, lowerChords);
+            }
+        } else {
+            std::vector<mu::engraving::QuantizedChord> chords =
+                mu::engraving::MidiRecorder::analyzeAndQuantize(m_recordedNotes, gridTicks);
+            mu::engraving::MidiRecorder::writeToScore(sc, staffIdx, m_recordingStartTick, chords);
+        }
+    } else if (playbackController()->isPlaying()) {
+        playbackController()->stop();
+    }
+
+    disableMetronome();
+
+    if (m_shouldDisableCountIn || configuration()->isCountInEnabled()) {
+        playbackController()->toggleCountIn();
+        m_shouldDisableCountIn = false;
+    }
+}
+
+bool NotationMidiInput::isRecording() const
+{
+    return m_recordState == RecordingModeState::Recording;
+}
+
+bool NotationMidiInput::isRecordingArmed() const
+{
+    return m_recordState == RecordingModeState::Armed;
+}
+

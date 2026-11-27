@@ -156,6 +156,8 @@ target_sources(engraving PRIVATE
     editing/elementeditdata.h
     editing/mscoreview.cpp
     editing/mscoreview.h
+    editing/midirecorder.cpp
+    editing/midirecorder.h
     editing/splitjoinmeasure.cpp
     editing/splitjoinmeasure.h
     editing/textedit.cpp
