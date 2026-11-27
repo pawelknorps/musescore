@@ -426,9 +426,50 @@ void MidiRecorder::writeToScore(
                 fullRestSeg->removeElement(trk);
             }
 
-            Fraction gapLen = Fraction::fromTicks(targetInM - cur);
-            if (gapLen.ticks() <= 0) break;
-            score->setRest(Fraction::fromTicks(cur), trk, gapLen, false, nullptr, false);
+            int rem = targetInM - cur;
+            if (rem <= 0) break;
+            int pos = cur;
+            while (rem > 0) {
+                int rel = pos - mStart;
+                // Dobieramy najwieksza czysta wartosc binarna (bez kropek), ktora miesci sie w rem
+                // i zachowuje naturalne wyrownanie rytmiczne wzgledem poczatku taktu (rel)
+                int beatDenom = curM->timesig().denominator();
+                std::vector<int> candidates = (beatDenom >= 8)
+                    ? std::vector<int>{ 240, 120, 60 }
+                    : std::vector<int>{ 1920, 960, 480, 240, 120, 60 };
+                int step = 0;
+                for (int c : candidates) {
+                    if (c <= rem && (rel % c == 0)) {
+                        step = c;
+                        break;
+                    }
+                }
+                if (step == 0) {
+                    for (int c : candidates) {
+                        if (c <= rem) {
+                            step = c;
+                            break;
+                        }
+                    }
+                }
+                if (step <= 0) {
+                    step = rem;
+                }
+                Segment* restSeg = curM->getSegment(SegmentType::ChordRest, Fraction::fromTicks(pos));
+                if (restSeg) {
+                    if (restSeg->element(trk)) {
+                        restSeg->removeElement(trk);
+                    }
+                    Fraction stepFrac = Fraction::fromTicks(step);
+                    Rest* r = Factory::createRest(restSeg, TDuration(stepFrac));
+                    r->setTicks(stepFrac);
+                    r->setTrack(trk);
+                    r->setParent(restSeg);
+                    restSeg->add(r);
+                }
+                pos += step;
+                rem -= step;
+            }
             cur = targetInM;
         }
     };
@@ -500,32 +541,9 @@ void MidiRecorder::writeToScore(
             bool isTripletBeat = hasTripletOffset && (endGroup > idx);
 
             if (isTripletBeat && beatStart >= currentTick) {
-                while (beatStart > currentTick) {
-                    Measure* curM = score->tick2measure(Fraction::fromTicks(currentTick));
-                    int mStart = curM ? curM->tick().ticks() : currentTick;
-                    int mEnd = curM ? curM->endTick().ticks() : (currentTick + 480);
-                    if (curM && currentTick == mStart && beatStart >= mEnd) {
-                        bool alreadyFullRest = false;
-                        int existingTicks = 0;
-                        for (Segment* s = curM->first(SegmentType::ChordRest); s; s = s->next(SegmentType::ChordRest)) {
-                            EngravingItem* el = s->element(track);
-                            if (el && el->isRest() && toRest(el)->isFullMeasureRest()) {
-                                alreadyFullRest = true;
-                            }
-                            if (el && el->isChordRest()) {
-                                existingTicks += toChordRest(el)->actualTicks().ticks();
-                            }
-                        }
-                        if (!alreadyFullRest && existingTicks != curM->ticks().ticks()) {
-                            score->setRest(Fraction::fromTicks(mStart), track, curM->ticks(), false, nullptr, true);
-                        }
-                        currentTick = mEnd;
-                        continue;
-                    }
-                    int step = std::min({ 480, beatStart - currentTick, mEnd - currentTick });
-                    if (step <= 0) break;
-                    score->setRest(Fraction::fromTicks(currentTick), track, Fraction::fromTicks(step), false, nullptr, false);
-                    currentTick += step;
+                if (beatStart > currentTick) {
+                    fillGapWithRests(track, currentTick, beatStart);
+                    currentTick = beatStart;
                 }
 
                 Rest* qRest = score->setRest(Fraction::fromTicks(beatStart), track, Fraction(1, 4), false, nullptr, false);
@@ -610,32 +628,9 @@ void MidiRecorder::writeToScore(
             }
 
             // Fill gap before chord with rests if necessary
-            while (ch.startTick > currentTick) {
-                Measure* curM = score->tick2measure(Fraction::fromTicks(currentTick));
-                int mStart = curM ? curM->tick().ticks() : currentTick;
-                int mEnd = curM ? curM->endTick().ticks() : (currentTick + 480);
-                if (curM && currentTick == mStart && ch.startTick >= mEnd) {
-                    bool alreadyFullRest = false;
-                    int existingTicks = 0;
-                    for (Segment* s = curM->first(SegmentType::ChordRest); s; s = s->next(SegmentType::ChordRest)) {
-                        EngravingItem* el = s->element(track);
-                        if (el && el->isRest() && toRest(el)->isFullMeasureRest()) {
-                            alreadyFullRest = true;
-                        }
-                        if (el && el->isChordRest()) {
-                            existingTicks += toChordRest(el)->actualTicks().ticks();
-                        }
-                    }
-                    if (!alreadyFullRest && existingTicks != curM->ticks().ticks()) {
-                        score->setRest(Fraction::fromTicks(mStart), track, curM->ticks(), false, nullptr, true);
-                    }
-                    currentTick = mEnd;
-                    continue;
-                }
-                int step = std::min({ 480, ch.startTick - currentTick, mEnd - currentTick });
-                if (step <= 0) break;
-                score->setRest(Fraction::fromTicks(currentTick), track, Fraction::fromTicks(step), false, nullptr, false);
-                currentTick += step;
+            if (ch.startTick > currentTick) {
+                fillGapWithRests(track, currentTick, ch.startTick);
+                currentTick = ch.startTick;
             }
 
             // Insert note/chord at exact ch.startTick segment in its measure (never overwrites previous 16ths after tuplets)
@@ -688,6 +683,14 @@ void MidiRecorder::writeToScore(
             }
 
             currentTick = ch.startTick + safeDuration;
+        }
+
+        // Domykamy koncowke ostatniego taktu w glosie 0 do pelnego metrum (np. gdy ostatnia nuta konczy sie przed koncem taktu)
+        if (v == 0 && !voiceChords[v].empty()) {
+            Measure* lastVoiceM = score->tick2measure(Fraction::fromTicks(std::max(recordingStartTick, currentTick - 1)));
+            if (lastVoiceM && currentTick < lastVoiceM->endTick().ticks()) {
+                fillGapWithRests(track, currentTick, lastVoiceM->endTick().ticks());
+            }
         }
     }
 
