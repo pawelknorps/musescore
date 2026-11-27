@@ -413,10 +413,29 @@ void MidiRecorder::writeToScore(
             }
         }
 
+        // Petla zapisu elementow w glosie z pelnym domknieciem taktow
         for (size_t idx = 0; idx < voiceChords[v].size(); ++idx) {
             const auto& ch = voiceChords[v][idx];
             if (ch.pitches.empty()) {
                 continue;
+            }
+
+            // Domykamy wszystkie zakonczone takty przed ch.startTick do ich pelnego metrum (np. 3/4 = 1440 tickow)
+            while (true) {
+                Measure* curM = score->tick2measure(Fraction::fromTicks(currentTick));
+                if (!curM) break;
+                int mEnd = curM->endTick().ticks();
+                if (ch.startTick >= mEnd && mEnd > currentTick) {
+                    int rem = mEnd - currentTick;
+                    while (rem > 0) {
+                        int step = std::min(480, rem);
+                        score->setRest(Fraction::fromTicks(currentTick), track, Fraction::fromTicks(step), false, nullptr, false);
+                        currentTick += step;
+                        rem -= step;
+                    }
+                } else {
+                    break;
+                }
             }
 
             // Sprawdzamy, czy ten dzwiek (lub grupa 2-3 dzwiekow w tej samej cwiercnucie) tworzy triole osemkowa (160/320 tickow)
