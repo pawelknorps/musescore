@@ -57,7 +57,9 @@ class MidiRecorder
 public:
     static std::vector<QuantizedChord> analyzeAndQuantize(
         const std::vector<RecordedNote>& rawNotes,
-        int gridTicks);
+        int gridTicks,
+        int measureTicks = 1920,
+        bool allowTriplets = false);
 
     static void writeToScore(
         Score* score,
