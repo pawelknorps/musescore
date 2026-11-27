@@ -38,7 +38,7 @@
 
 #include "utils/scorerw.h"
 
-using namespace mu::engraving;
+namespace mu::engraving {
 
 static const String NOTE_DATA_DIR("note_data/");
 
@@ -239,3 +239,4 @@ TEST_F(MidiRecordingTests, UndoRedoPackage)
 
     delete score;
 }
+} // namespace mu::engraving

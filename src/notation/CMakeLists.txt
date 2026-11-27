@@ -131,3 +131,4 @@ target_link_libraries(notation PRIVATE
 if(MUE_BUILD_NOTATION_TESTS)
     add_subdirectory(tests)
 endif()
+set_source_files_properties(${CMAKE_CURRENT_LIST_DIR}/internal/notationmidiinput.cpp PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)

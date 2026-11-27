@@ -37,7 +37,7 @@
 #include "engraving/dom/score.h"
 #include "engraving/dom/segment.h"
 
-using namespace mu::engraving;
+namespace mu::engraving {
 
 std::vector<QuantizedChord> MidiRecorder::analyzeAndQuantize(
     const std::vector<RecordedNote>& rawNotes,
@@ -713,3 +713,4 @@ void MidiRecorder::writeToScore(
 
     score->endCmd();
 }
+} // namespace mu::engraving
