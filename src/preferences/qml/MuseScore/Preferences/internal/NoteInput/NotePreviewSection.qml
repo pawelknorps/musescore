@@ -54,7 +54,7 @@ BaseSection {
 
     ToggleButton {
         id: playNotesToggle
-        width: parent.width
+        width: (parent && parent.width > 0) ? parent.width : 650
 
         text: qsTrc("preferences", "Hear playback when adding, editing, and selecting notes")
 
@@ -91,7 +91,7 @@ BaseSection {
 
     CheckBox {
         id: playChordBox
-        width: parent.width
+        width: (parent && parent.width > 0) ? parent.width : 650
 
         text: qsTrc("preferences", "Play chord when editing")
 
@@ -108,7 +108,7 @@ BaseSection {
 
     CheckBox {
         id: playChordSymbolBox
-        width: parent.width
+        width: (parent && parent.width > 0) ? parent.width : 650
 
         text: qsTrc("preferences", "Play chord symbols and Nashville numbers")
 
@@ -125,7 +125,7 @@ BaseSection {
 
     CheckBox {
         id: playPreviewNotesInInputByDurationBox
-        width: parent.width
+        width: (parent && parent.width > 0) ? parent.width : 650
 
         text: qsTrc("preferences", "Play when setting pitch (input by duration mode only)")
 
@@ -142,7 +142,7 @@ BaseSection {
 
     CheckBox {
         id: playNotesWithScoreDynamicsBox
-        width: parent.width
+        width: (parent && parent.width > 0) ? parent.width : 650
 
         text: qsTrc("preferences", "Play preview notes with score dynamics")
 
@@ -159,7 +159,7 @@ BaseSection {
 
     CheckBox {
         id: playNotesOnMidiInputBox
-        width: parent.width
+        width: (parent && parent.width > 0) ? parent.width : 650
 
         text: qsTrc("preferences", "Play MIDI input")
 
@@ -174,7 +174,7 @@ BaseSection {
 
     CheckBox {
         id: useMidiVelocityAndDurationDuringNoteInputBox
-        width: parent.width
+        width: (parent && parent.width > 0) ? parent.width : 650
 
         text: qsTrc("preferences", "Play MIDI notes with velocity and duration during note input")
 

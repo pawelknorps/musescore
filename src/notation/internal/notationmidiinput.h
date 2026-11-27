@@ -26,6 +26,8 @@
 #include <unordered_map>
 
 #include <QTimer>
+#include <QElapsedTimer>
+#include "async/asyncable.h"
 
 #include "midi/midievent.h"
 #include "engraving/editing/midirecorder.h"
@@ -119,6 +121,11 @@ private:
     struct ActiveMidiRecordNote { int velocity = 80; int startTick = 0; };
     std::unordered_map<int, ActiveMidiRecordNote> m_recordingActiveNotes;
     int m_recordingStartTick = 0;
+    int m_lastPlaybackTick = 0;
+    mu::engraving::staff_idx_t m_recordingStaffIdx = 0;
+    double m_lastPlaybackSecs = 0.0;
+    double m_recordBasePlaybackSecs = 0.0;
+    QElapsedTimer m_recordElapsedTimer;
 
     struct PlayingNote {
         bool isPreview = false;

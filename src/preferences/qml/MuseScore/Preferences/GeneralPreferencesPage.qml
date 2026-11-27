@@ -43,7 +43,7 @@ PreferencesPage {
     }
 
     Column {
-        width: parent.width
+        width: (parent && parent.width > 0) ? parent.width : 650
         spacing: root.sectionsSpacing
 
         LanguagesSection {

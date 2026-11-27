@@ -36,7 +36,7 @@ BaseSection {
 
     GridLayout {
         id: grid
-        width: parent.width
+        width: (parent && parent.width > 0) ? parent.width : 650
 
         columnSpacing: root.columnSpacing
         rowSpacing: root.rowSpacing

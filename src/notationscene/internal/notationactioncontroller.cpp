@@ -196,7 +196,7 @@ void NotationActionController::init()
 
     registerAction("toggle-visible", &Interaction::toggleVisible, &Controller::isToggleVisibleAllowed);
 
-    registerAction(\"midi-realtime-record\", &Controller::toggleMidiRealtimeRecord);
+    registerAction("midi-realtime-record", &Controller::toggleMidiRealtimeRecord);
     registerMoveSelectionAction("next-element", MoveSelectionType::EngravingItem, MoveDirection::Right, PlayMode::PlayNote);
     registerMoveSelectionAction("prev-element", MoveSelectionType::EngravingItem, MoveDirection::Left, PlayMode::PlayNote);
     registerMoveSelectionAction("next-track", MoveSelectionType::Track, MoveDirection::Right, PlayMode::PlayChord);
@@ -1092,7 +1092,6 @@ void NotationActionController::toggleMidiRealtimeRecord()
     }
 }
 
-bool NotationActionController::isMoveSelectionAvailable(MoveSelectionType type) const
 bool NotationActionController::moveSelectionAvailable(MoveSelectionType type) const
 {
     auto interaction = currentNotationInteraction();

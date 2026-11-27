@@ -79,9 +79,12 @@ Item {
         anchors.left: parent.left
         anchors.right: parent.right
 
-        navigation.name: "genreBox"
-        navigation.panel: groupsView.navigation
-        navigation.row: 1
+        Component.onCompleted: {
+            if (navigation) {
+                navigation.name = "genreBox"
+                navigation.row = 1
+            }
+        }
 
         currentIndex: root.currentGenreIndex
 
@@ -99,7 +102,7 @@ Item {
         anchors.left: parent.left
         anchors.right: parent.right
 
-        navigation.name: "FamilyView"
+        // navigation
         accessible.name: titleLabel.text
 
         onModelChanged: {
@@ -118,10 +121,7 @@ Item {
             hint: itemTitleLabel.truncated ? groupName : ""
 
             navigation.name: groupName
-            navigation.panel: groupsView.navigation
             navigation.row: 2 + index
-            navigation.accessible.name: itemTitleLabel.text
-            navigation.accessible.row: index
 
             StyledTextLabel {
                 id: itemTitleLabel

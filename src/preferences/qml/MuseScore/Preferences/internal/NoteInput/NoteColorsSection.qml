@@ -38,7 +38,7 @@ BaseSection {
 
     CheckBox {
         id: colorNotesBox
-        width: parent.width
+        width: (parent && parent.width > 0) ? parent.width : 650
 
         text: qsTrc("preferences", "Color notes outside of usable pitch range")
 
@@ -53,7 +53,7 @@ BaseSection {
 
     CheckBox {
         id: warnBendsBox
-        width: parent.width
+        width: (parent && parent.width > 0) ? parent.width : 650
 
         text: qsTrc("preferences", "Color guitar bends and hammer-ons/pull-offs outside of playable range")
 

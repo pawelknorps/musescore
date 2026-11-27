@@ -27,7 +27,8 @@ import Muse.UiComponents
 
 Rectangle {
     id: root
-    height: parent.height
+    width: (parent && parent.width > 0) ? parent.width : 650
+    height: (parent && parent.height > 0) ? parent.height : 600
     color: ui.theme.backgroundSecondaryColor
 
     default property alias contentData: content.data

@@ -44,7 +44,7 @@ PreferencesPage {
     Column {
         id: contentColumn
 
-        width: parent.width
+        width: (parent && parent.width > 0) ? parent.width : 650
         spacing: root.sectionsSpacing
 
         BaseSection {
@@ -52,7 +52,7 @@ PreferencesPage {
 
             enabled: percussionPreferencesModel.useNewPercussionPanel
 
-            width: parent.width
+            width: (parent && parent.width > 0) ? parent.width : 650
             rowSpacing: 16
 
             title: qsTrc("notation/percussion", "Triggering the percussion panel")
@@ -63,7 +63,7 @@ PreferencesPage {
             StyledTextLabel {
                 id: autoShowLabel
 
-                width: parent.width
+                width: (parent && parent.width > 0) ? parent.width : 650
 
                 horizontalAlignment: Text.AlignLeft
                 wrapMode: Text.Wrap
@@ -78,7 +78,7 @@ PreferencesPage {
                 spacing: 12
                 orientation: Qt.Vertical
 
-                width: parent.width
+                width: (parent && parent.width > 0) ? parent.width : 650
 
                 model: percussionPreferencesModel.autoShowModes
 
@@ -107,7 +107,7 @@ PreferencesPage {
 
                 enabled: !percussionPreferencesModel.neverAutoShow
 
-                width: parent.width
+                width: (parent && parent.width > 0) ? parent.width : 650
 
                 text: qsTrc("notation/percussion", "Close the panel automatically")
 
@@ -138,7 +138,7 @@ PreferencesPage {
         BaseSection {
             id: legacyToggleSection
 
-            width: parent.width
+            width: (parent && parent.width > 0) ? parent.width : 650
             rowSpacing: 20
 
             title: qsTrc("preferences", "Legacy panel")

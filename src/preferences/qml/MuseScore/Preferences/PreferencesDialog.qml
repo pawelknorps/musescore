@@ -92,6 +92,7 @@ StyledDialogView {
             var obj = pageComponent.createObject(stack, properties)
 
             if (!Boolean(obj)) {
+                console.error("Failed createObject for", pageInfo.path, pageComponent.errorString())
                 continue
             }
 
@@ -182,7 +183,7 @@ StyledDialogView {
                 for (var i in pages) {
                     var page = pages[i]
                     var obj = root.prv.pagesObjects[page.id]
-                    ok &= obj.apply()
+                    if (obj) { ok &= obj.apply() }
                 }
 
                 if (ok) {

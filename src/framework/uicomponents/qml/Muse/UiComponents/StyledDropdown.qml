@@ -53,7 +53,20 @@ Item {
     property alias dropIcon: mainItem.dropIcon
     property alias label: mainItem.label
 
-    property alias navigation: mainItem.navigation
+    property NavigationControl navigation: NavigationControl {
+        name: root.objectName != "" ? root.objectName : "Dropdown"
+        enabled: root.enabled && root.visible
+        accessible.role: MUAccessible.ComboBox
+        accessible.name: labelItem.text
+
+        onActiveChanged: {
+            if (!mainItem.activeFocus) {
+                mainItem.forceActiveFocus()
+            }
+        }
+
+        onTriggered: mainItem.clicked()
+    }
 
     property alias isOpened: dropdownLoader.isOpened
     property alias dropdown: dropdownLoader.dropdown
@@ -127,24 +140,7 @@ Item {
 
         property color hoveredColor: backgroundItem.color
 
-        property alias navigation: navCtrl
 
-        NavigationControl {
-            id: navCtrl
-
-            name: mainItem.objectName != "" ? mainItem.objectName : "Dropdown"
-            enabled: mainItem.enabled && mainItem.visible
-            accessible.role: MUAccessible.ComboBox
-            accessible.name: labelItem.text
-
-            onActiveChanged: {
-                if (!mainItem.activeFocus) {
-                    mainItem.forceActiveFocus()
-                }
-            }
-
-            onTriggered: mainItem.clicked()
-        }
 
         Rectangle {
             id: backgroundItem
@@ -155,7 +151,7 @@ Item {
             radius: 3
             opacity: 0.7
 
-            NavigationFocusBorder { navigationCtrl: navCtrl }
+            NavigationFocusBorder { navigationCtrl: root.navigation }
         }
 
         StyledTextLabel {

@@ -63,10 +63,14 @@ Item {
 
             Layout.fillWidth: true
 
-            navigation.name: "Orders"
-            navigation.panel: instrumentsView.navigation
-            navigation.row: 0
-            navigation.column: 0
+            Component.onCompleted: {
+                if (navigation) {
+                    navigation.name = "Orders"
+                    navigation.panel = instrumentsView.navigation
+                    navigation.row = 0
+                    navigation.column = 0
+                }
+            }
 
             model: root.instrumentsOnScoreModel.orders
 

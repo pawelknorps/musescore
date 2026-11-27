@@ -40,7 +40,7 @@ BaseSection {
 
     CheckBox {
         id: importLayoutBox
-        width: parent.width
+        width: (parent && parent.width > 0) ? parent.width : 650
 
         text: qsTrc("preferences", "Import layout")
 
@@ -55,7 +55,7 @@ BaseSection {
 
     CheckBox {
         id: importBreaksBox
-        width: parent.width
+        width: (parent && parent.width > 0) ? parent.width : 650
 
         text: qsTrc("preferences", "Import system and page breaks")
 
@@ -70,7 +70,7 @@ BaseSection {
 
     CheckBox {
         id: needUseDefaultFontBox
-        width: parent.width
+        width: (parent && parent.width > 0) ? parent.width : 650
 
         text: qsTrc("preferences", "Apply default typeface (Edwin) to imported scores")
 
@@ -85,7 +85,7 @@ BaseSection {
 
     CheckBox {
         id: inferTextTypeBox
-        width: parent.width
+        width: (parent && parent.width > 0) ? parent.width : 650
 
         text: qsTrc("preferences", "Infer text type based on content where possible")
 

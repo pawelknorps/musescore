@@ -45,12 +45,12 @@ BaseSection {
         spacing: root.rowSpacing
         orientation: Qt.Vertical
 
-        width: parent.width
+        width: (parent && parent.width > 0) ? parent.width : 650
 
         model: root.model.startupModes
 
         delegate: Row {
-            width: parent.width
+            width: (parent && parent.width > 0) ? parent.width : 650
             height: radioButton.implicitHeight
             spacing: root.columnSpacing
 

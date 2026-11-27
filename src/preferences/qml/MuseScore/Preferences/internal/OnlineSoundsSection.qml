@@ -40,14 +40,14 @@ BaseSection {
     signal progressBarModeChangeRequired(int mode)
 
     Column {
-        width: parent.width
+        width: (parent && parent.width > 0) ? parent.width : 650
 
         spacing: 12
 
         CheckBox {
             id: showErrorDialogBox
 
-            width: parent.width
+            width: (parent && parent.width > 0) ? parent.width : 650
 
             text: qsTrc("preferences", "Show error dialog when online sounds cannot be processed")
 
@@ -63,7 +63,7 @@ BaseSection {
         CheckBox {
             id: autoProcessOnlineSoundsInBackgroundBox
 
-            width: parent.width
+            width: (parent && parent.width > 0) ? parent.width : 650
 
             text: qsTrc("preferences", "Automatically process online sounds in the background")
 

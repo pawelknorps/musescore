@@ -38,7 +38,7 @@ BaseSection {
     CheckBox {
         id: checkbox
 
-        width: parent.width
+        width: (parent && parent.width > 0) ? parent.width : 650
 
         text: qsTrc("preferences", "Show welcome screen when MuseScore Studio launches")
         checked: root.model.showWelcomeDialog

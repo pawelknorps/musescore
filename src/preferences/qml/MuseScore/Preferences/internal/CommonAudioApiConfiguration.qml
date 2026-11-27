@@ -33,7 +33,7 @@ Item {
     property NavigationPanel navigation: null
     property int navigationOrderStart: 0
 
-    width: parent.width
+    width: (parent && parent.width > 0) ? parent.width : 650
     height: content.height
 
     CommonAudioApiConfigurationModel {

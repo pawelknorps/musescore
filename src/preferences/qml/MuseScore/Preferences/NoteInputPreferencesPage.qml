@@ -39,7 +39,7 @@ PreferencesPage {
     }
 
     Column {
-        width: parent.width
+        width: (parent && parent.width > 0) ? parent.width : 650
         spacing: root.sectionsSpacing
 
         NoteInputSection {
@@ -147,7 +147,7 @@ PreferencesPage {
         SeparatorLine {}
 
         VoiceAssignmentSection {
-            width: parent.width
+            width: (parent && parent.width > 0) ? parent.width : 650
 
             navigation.section: root.navigationSection
             navigation.order: root.navigationOrderStart + 4
@@ -162,7 +162,7 @@ PreferencesPage {
         SeparatorLine {}
 
         FretboardDiagramsSection {
-            width: parent.width
+            width: (parent && parent.width > 0) ? parent.width : 650
 
             autoUpdateFretboardDiagrams: noteInputModel.autoUpdateFretboardDiagrams
 
@@ -177,7 +177,7 @@ PreferencesPage {
         SeparatorLine {}
 
         NoteColorsSection {
-            width: parent.width
+            width: (parent && parent.width > 0) ? parent.width : 650
 
             colorNotes: noteInputModel.colorNotesOutsideOfUsablePitchRange
             warnGuitarBends: noteInputModel.warnGuitarBends

@@ -36,6 +36,7 @@ class PlaybackToolBarModel : public muse::uicomponents::AbstractMenuModel
 
     Q_PROPERTY(bool isToolbarFloating READ isToolbarFloating WRITE setIsToolbarFloating NOTIFY isToolbarFloatingChanged)
     Q_PROPERTY(bool isPlayAllowed READ isPlayAllowed NOTIFY isPlayAllowedChanged)
+    Q_PROPERTY(bool isMidiRecording READ isMidiRecording NOTIFY isMidiRecordingChanged)
 
     Q_PROPERTY(QTime maxPlayTime READ maxPlayTime NOTIFY maxPlayTimeChanged)
 
@@ -60,6 +61,7 @@ public:
 
     bool isToolbarFloating() const;
     bool isPlayAllowed() const;
+    bool isMidiRecording() const;
 
     QTime maxPlayTime() const;
     QTime playTime() const;
@@ -74,6 +76,7 @@ public:
     qreal tempoMultiplier() const;
 
     Q_INVOKABLE void load() override;
+    Q_INVOKABLE void toggleMidiRecording();
 
 public slots:
     void setIsToolbarFloating(bool floating);
@@ -86,6 +89,7 @@ public slots:
 signals:
     void isToolbarFloatingChanged(bool floating);
     void isPlayAllowedChanged();
+    void isMidiRecordingChanged();
     void maxPlayTimeChanged();
     void playPositionChanged();
     void tempoChanged();

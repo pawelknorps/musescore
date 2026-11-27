@@ -1,3 +1,5 @@
+#include "dom/factory.h"
+#include "dom/tie.h"
 /*
  * SPDX-License-Identifier: GPL-3.0-only
  * MuseScore-Studio-CLA-applies
@@ -32,8 +34,6 @@
 #include "engraving/dom/noteval.h"
 #include "engraving/dom/score.h"
 #include "engraving/dom/segment.h"
-#include "engraving/editing/noteinput.h"
-#include "engraving/editing/transaction/transaction.h"
 
 using namespace mu::engraving;
 
@@ -149,9 +149,17 @@ std::vector<QuantizedChord> MidiRecorder::analyzeAndQuantize(
         idx = endIdx;
     }
 
-    // Sort pitches inside each chord ascending
+    // Snap long chord durations within +-140 ticks to clean musical note values
+    // (eliminates 840-tick double-dotted quarters + 1/16 rest and 2040-tick trailing 1/16 ties)
+    const int cleanDurations[] = { 480, 960, 1440, 1920, 2400, 2880, 3360, 3840 };
     for (auto& ch : groupedChords) {
         std::sort(ch.pitches.begin(), ch.pitches.end());
+        for (int targetDur : cleanDurations) {
+            if (std::abs(ch.durationTicks - targetDur) <= 140) {
+                ch.durationTicks = targetDur;
+                break;
+            }
+        }
     }
 
     // 2. Allocate voices (0..3) for overlapping notes with different start/duration
@@ -162,6 +170,22 @@ std::vector<QuantizedChord> MidiRecorder::analyzeAndQuantize(
         }
         return a.durationTicks > b.durationTicks;
     });
+
+    // 1b. Legato overlap trimming: if consecutive melodic notes overlap slightly
+    // (<= 180 ticks, i.e., <= 1.5 sixteenth note), trim the earlier note to the onset
+    // of the next note so smooth legato playing stays in a single voice, while genuine
+    // polyphony (e.g., half-note bass under sixteenth notes) remains in two voices.
+    const int maxLegatoOverlapTicks = 180;
+    for (size_t i = 0; i + 1 < groupedChords.size(); ++i) {
+        QuantizedChord& curr = groupedChords[i];
+        const QuantizedChord& next = groupedChords[i + 1];
+        if (curr.startTick < next.startTick) {
+            int overlap = curr.endTick() - next.startTick;
+            if (overlap > 0 && overlap <= maxLegatoOverlapTicks) {
+                curr.durationTicks = next.startTick - curr.startTick;
+            }
+        }
+    }
 
     int voiceEndTick[VOICES] = { 0, 0, 0, 0 };
 
@@ -187,6 +211,34 @@ std::vector<QuantizedChord> MidiRecorder::analyzeAndQuantize(
             }
             ch.voice = earliestVoice;
             voiceEndTick[earliestVoice] = ch.endTick();
+        }
+    }
+
+    // 2b. Ensure higher pitch voice is Voice 0 (stems up) and lower bass voice is Voice 1 (stems down)
+    int maxTick = 0;
+    for (const auto& ch : groupedChords) {
+        maxTick = std::max(maxTick, ch.endTick());
+    }
+    const int barTicks = 1920;
+    for (int barStart = 0; barStart <= maxTick; barStart += barTicks) {
+        int barEnd = barStart + barTicks;
+        double sum0 = 0.0, sum1 = 0.0;
+        int cnt0 = 0, cnt1 = 0;
+        for (const auto& ch : groupedChords) {
+            if (ch.startTick >= barStart && ch.startTick < barEnd) {
+                for (int p : ch.pitches) {
+                    if (ch.voice == 0) { sum0 += p; cnt0++; }
+                    else if (ch.voice == 1) { sum1 += p; cnt1++; }
+                }
+            }
+        }
+        if (cnt0 > 0 && cnt1 > 0 && (sum0 / cnt0) < (sum1 / cnt1)) {
+            for (auto& ch : groupedChords) {
+                if (ch.startTick >= barStart && ch.startTick < barEnd) {
+                    if (ch.voice == 0) ch.voice = 1;
+                    else if (ch.voice == 1) ch.voice = 0;
+                }
+            }
         }
     }
 
@@ -228,6 +280,8 @@ void MidiRecorder::writeToScore(
     if (!score || chords.empty()) {
         return;
     }
+
+
 
     std::vector<QuantizedChord> voiceChords[VOICES];
     for (const auto& ch : chords) {
@@ -278,21 +332,42 @@ void MidiRecorder::writeToScore(
                 continue;
             }
 
-            NoteVal nv0 = NoteInput::noteVal(score, ch.pitches[0], staffIdx, true);
+            NoteVal nv0 = score->noteVal(ch.pitches[0], staffIdx, true);
             score->setNoteRest(seg, track, nv0, Fraction::fromTicks(ch.durationTicks), DirectionV::AUTO);
 
             // If chord has multiple notes, add remaining pitches to the created Chord element
+            // AND propagate them across any tied chords spanning barlines!
             if (ch.pitches.size() > 1) {
                 Segment* chordSeg = score->tick2segment(Fraction::fromTicks(ch.startTick), false, SegmentType::ChordRest);
                 if (chordSeg) {
                     EngravingItem* item = chordSeg->element(track);
                     if (item && item->isChord()) {
-                        Chord* chord = toChord(item);
+                        Chord* firstChord = toChord(item);
+                        std::vector<Chord*> tiedChords = { firstChord };
+                        Note* baseNote = firstChord->upNote();
+                        while (baseNote && baseNote->tieFor() && baseNote->tieFor()->endNote()) {
+                            baseNote = baseNote->tieFor()->endNote();
+                            if (baseNote && baseNote->chord()) {
+                                tiedChords.push_back(baseNote->chord());
+                            }
+                        }
+
                         for (size_t i = 1; i < ch.pitches.size(); ++i) {
-                            NoteVal nv = NoteInput::noteVal(score, ch.pitches[i], staffIdx, true);
-                            NoteInput::addPitchToChord(
-                                score->transactionManager()->currentOrDummyTransaction(),
-                                score, nv, chord);
+                            NoteVal nv = score->noteVal(ch.pitches[i], staffIdx, true);
+                            Note* prevAddedNote = nullptr;
+                            for (Chord* c : tiedChords) {
+                                Note* added = score->addNote(c, nv);
+                                if (prevAddedNote && added) {
+                                    Tie* tie = Factory::createTie(prevAddedNote);
+                                    tie->setStartNote(prevAddedNote);
+                                    tie->setEndNote(added);
+                                    tie->setTrack(track);
+                                    prevAddedNote->setTieFor(tie);
+                                    added->setTieBack(tie);
+                                    score->undoAddElement(tie);
+                                }
+                                prevAddedNote = added;
+                            }
                         }
                     }
                 }

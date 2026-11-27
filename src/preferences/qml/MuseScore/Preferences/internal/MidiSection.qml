@@ -58,7 +58,7 @@ BaseSection {
 
     CheckBox {
         id: roundTempoBox
-        width: parent.width
+        width: (parent && parent.width > 0) ? parent.width : 650
 
         text: qsTrc("appshell/preferences", "Round tempos to nearest whole number")
 

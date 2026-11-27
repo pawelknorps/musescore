@@ -110,10 +110,56 @@ Item {
         }
     }
 
+    FlatButton {
+        id: midiRecordButton
+
+        anchors.left: buttonsListView.right
+        anchors.leftMargin: 4
+        anchors.verticalCenter: parent.verticalCenter
+
+        width: 30
+        height: 30
+
+        property bool recordingActive: Boolean(root.playbackModel) && root.playbackModel.isMidiRecording
+
+        accentButton: recordingActive
+        transparent: !recordingActive
+
+        toolTipTitle: qsTrc("action", "MIDI Real-time Record")
+        toolTipDescription: qsTrc("action", "Toggle MIDI real-time recording")
+        toolTipShortcut: "Shift+R"
+
+        navigation.panel: root.navPanel
+        navigation.name: "MidiRealtimeRecordButton"
+        navigation.order: buttonsListView.navigationOrderEnd
+
+        Rectangle {
+            anchors.centerIn: parent
+            width: 12
+            height: 12
+            radius: 6
+            color: midiRecordButton.recordingActive ? "#FFFFFF" : "#E53935"
+        }
+
+        Rectangle {
+            anchors.fill: parent
+            radius: 3
+            color: "#D32F2F"
+            opacity: midiRecordButton.recordingActive ? 0.85 : 0.0
+            z: -1
+        }
+
+        onClicked: {
+            if (root.playbackModel) {
+                root.playbackModel.toggleMidiRecording()
+            }
+        }
+    }
+
     SeparatorLine {
         id: buttonsSeparator
 
-        anchors.left: buttonsListView.right
+        anchors.left: midiRecordButton.right
         anchors.leftMargin: 6
         anchors.topMargin: 2
         anchors.bottomMargin: 2

@@ -135,12 +135,16 @@ Item {
             StyledDropdown {
                 id: traitsBox
 
-                navigation.name: "TraitsBox"
-                navigation.panel: instrumentsView.navigation
-                navigation.row: item.navigation.row
-                navigation.column: 1
-                navigation.accessible.name: itemTitleLabel.text + " " + qsTrc("instruments", "traits")
-                navigation.accessible.row: item.index
+                Component.onCompleted: {
+                    if (label) label.anchors.leftMargin = 8
+                    if (dropIcon) dropIcon.anchors.rightMargin = 4
+                    if (navigation) {
+                        navigation.name = "TraitsBox"
+                        navigation.panel = instrumentsView.navigation
+                        navigation.row = item.navigation.row
+                        navigation.column = 1
+                    }
+                }
 
                 anchors.right: parent.right
                 anchors.rightMargin: 4
@@ -149,8 +153,7 @@ Item {
                 width: 86
                 height: 24
 
-                label.anchors.leftMargin: 8
-                dropIcon.anchors.rightMargin: 4
+
 
                 visible: traitsBox.count > 1
 

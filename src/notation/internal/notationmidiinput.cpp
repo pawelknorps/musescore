@@ -29,6 +29,8 @@
 #include "engraving/dom/score.h"
 #include "engraving/dom/note.h"
 #include "engraving/dom/factory.h"
+#include "engraving/dom/staff.h"
+#include "engraving/dom/part.h"
 
 #include "notationtypes.h"
 
@@ -36,6 +38,7 @@
 #include "log.h"
 
 using namespace mu::notation;
+using namespace mu::engraving;
 
 static constexpr int PROCESS_INTERVAL = 20;
 
@@ -87,14 +90,15 @@ void NotationMidiInput::onMidiEventReceived(const muse::midi::Event& event)
 
             if (m_recordState == RecordingModeState::Armed && isNoteOn) {
                 m_recordState = RecordingModeState::Recording;
+                m_lastPlaybackTick = m_recordingStartTick;
+                m_recordElapsedTimer.start();
             }
 
             if (m_recordState == RecordingModeState::Recording) {
-                double playbackSecs = std::max(0.0, static_cast<double>(playbackController()->playbackPosition()) - 0.045);
-                int currentTick = sc->utime2utick(playbackSecs);
-                if (currentTick < m_recordingStartTick) {
-                    currentTick = m_recordingStartTick;
-                }
+                double elapsedSecs = m_recordBasePlaybackSecs + (m_recordElapsedTimer.isValid() ? (m_recordElapsedTimer.elapsed() / 1000.0) : 0.0);
+                double beatsPerSec = sc->tempo(Fraction::fromTicks(m_recordingStartTick)).val;
+                int totalTicks = static_cast<int>(std::round(elapsedSecs * beatsPerSec * Constants::DIVISION));
+                int currentTick = m_recordingStartTick + std::max(0, totalTicks);
 
                 if (isNoteOn) {
                     m_recordingActiveNotes[event.note()] = { event.velocity7(), currentTick };
@@ -192,11 +196,11 @@ void NotationMidiInput::doProcessEvents()
     std::vector<int> notesOff;
     ControllerEventMap controllers;
 
-    if (m_recordState != RecordingModeState::Inactive) {
-        return;
+    bool isRecordingNow = (m_recordState != RecordingModeState::Inactive);
+    if (!isRecordingNow) {
+        startNoteInputIfNeed();
     }
-    startNoteInputIfNeed();
-    bool isNoteInput = isNoteInputMode();
+    bool isNoteInput = !isRecordingNow && isNoteInputMode();
     bool isSoundPreview = !isNoteInput;
 
     if (isNoteInput && isInputByDuration()) {
@@ -211,7 +215,9 @@ void NotationMidiInput::doProcessEvents()
         const muse::midi::Event::Opcode opcode = event.opcode();
 
         if (opcode == muse::midi::Event::Opcode::ControlChange || opcode == muse::midi::Event::Opcode::PitchBend) {
-            controllers[opcode] = event; // keep only last received to prevent spam
+            if (!isRecordingNow) {
+                controllers[opcode] = event;
+            }
             continue;
         }
 
@@ -243,16 +249,16 @@ void NotationMidiInput::doProcessEvents()
     }
 
     if (!notesOn.empty()) {
-        if (m_recordState != RecordingModeState::Inactive) {
-            // Do not call playElements while sequence playback is active (prevents SIGSEGV on preview notes)
-        } else {
-            if (isNoteInput) {
-                playbackController()->seekElement(notesOn.front(), !useDurationAndVelocity /*flushSound*/);
-            }
-
-            const std::vector<const EngravingItem*> elements(notesOn.begin(), notesOn.end());
-            playbackController()->playElements(elements, makeNoteOnParams(useDurationAndVelocity), true);
+        if (isNoteInput) {
+            playbackController()->seekElement(notesOn.front(), !useDurationAndVelocity /*flushSound*/);
         }
+
+        const std::vector<const EngravingItem*> elements(notesOn.begin(), notesOn.end());
+        auto playParams = makeNoteOnParams(useDurationAndVelocity);
+        if (isRecordingNow) {
+            playParams.flushSound = false;
+        }
+        playbackController()->playElements(elements, playParams, true);
         m_notesReceivedChannel.send(notesOn);
     }
 
@@ -415,17 +421,28 @@ Note* NotationMidiInput::makePreviewNote(const muse::midi::Event& e)
 
     mu::engraving::Score* score = this->score();
     const mu::engraving::InputState& inputState = score->inputState();
-    Segment* seg = inputState.lastSegment() ? inputState.lastSegment() : score->dummy()->segment();
+    Segment* seg = inputState.lastSegment();
+    if (!seg && score->selection().activeSegment()) {
+        seg = score->selection().activeSegment();
+    }
+    if (!seg) {
+        seg = score->firstSegment(SegmentType::ChordRest);
+    }
+    if (!seg) {
+        seg = score->dummy()->segment();
+    }
 
     Chord* chord = engraving::Factory::createChord(seg);
     chord->setParent(seg);
 
     const ChordRest* cr = inputState.cr();
-    const mu::engraving::staff_idx_t staffIdx = cr ? engraving::track2staff(cr->track()) : 0;
+    const mu::engraving::staff_idx_t staffIdx = (m_recordState != RecordingModeState::Inactive) ? m_recordingStaffIdx : (cr ? engraving::track2staff(cr->track()) : 0);
 
+    chord->setTrack(staffIdx * VOICES);
     Note* note = engraving::Factory::createNote(chord);
     note->setParent(chord);
     note->setStaffIdx(staffIdx);
+    note->setTrack(staffIdx * VOICES);
 
     engraving::NoteVal nval = score->noteVal(e.note(), staffIdx, configuration()->midiUseWrittenPitch().val);
     note->setNval(nval);
@@ -614,7 +631,7 @@ void NotationMidiInput::armRecording()
         enableMetronome();
     }
     if (!configuration()->isCountInEnabled()) {
-        playbackController()->toggleCountIn();
+        dispatcher()->dispatch("countin");
         m_shouldDisableCountIn = true;
     } else {
         m_shouldDisableCountIn = false;
@@ -622,22 +639,66 @@ void NotationMidiInput::armRecording()
 
     Score* sc = score();
     int startTick = 0;
+    staff_idx_t recStaff = 0;
     if (sc) {
+        if (sc->inputState().staffIdx() != muse::nidx && sc->inputState().staffIdx() < sc->nstaves()) {
+            recStaff = sc->inputState().staffIdx();
+        } else if (sc->selection().element()) {
+            recStaff = sc->selection().element()->staffIdx();
+        }
+        if (recStaff == muse::nidx || recStaff >= sc->nstaves()) {
+            recStaff = 0;
+        }
+
         if (sc->inputState().tick().ticks() >= 0) {
             startTick = sc->inputState().tick().ticks();
         } else if (sc->selection().activeSegment()) {
             startTick = sc->selection().activeSegment()->tick().ticks();
         }
+
+        Measure* m = sc->tick2measure(Fraction::fromTicks(std::max(0, startTick)));
+        if (m) {
+            startTick = m->tick().ticks();
+            playbackController()->seekBeat(m->no(), 0, false);
+        }
+        if (m_notationInteraction) {
+            m_notationInteraction->clearSelection();
+        }
     }
+    m_recordingStaffIdx = recStaff;
     m_recordingStartTick = std::max(0, startTick);
     m_recordState = RecordingModeState::Armed;
-    playbackController()->play();
+    m_lastPlaybackTick = m_recordingStartTick;
+    m_lastPlaybackSecs = sc ? static_cast<double>(sc->utick2utime(m_recordingStartTick)) : 0.0;
+    m_recordElapsedTimer.start();
+    double startSecsAtRecord = sc ? static_cast<double>(sc->utick2utime(m_recordingStartTick)) : 0.0;
+    playbackController()->currentPlaybackPositionChanged().onReceive(this, [this, startSecsAtRecord](muse::audio::secs_t secs, muse::midi::tick_t tick) {
+        double curSecs = static_cast<double>(secs);
+        if (m_recordState == RecordingModeState::Armed) {
+            // Po zakonczeniu count-in zegar przekracza punkt startu taktu (curSecs > startSecsAtRecord + 0.005)
+            if (curSecs > startSecsAtRecord + 0.005 && static_cast<int>(tick) >= m_recordingStartTick) {
+                m_recordState = RecordingModeState::Recording;
+                m_lastPlaybackTick = m_recordingStartTick;
+                m_recordElapsedTimer.start();
+                // Doliczamy dokladny ulamek sekundy, jaki juz uplynal od poczatku taktu
+                double initialOffsetMs = (curSecs - startSecsAtRecord) * 1000.0;
+                if (initialOffsetMs > 0.0 && initialOffsetMs < 500.0) {
+                    m_recordBasePlaybackSecs = initialOffsetMs / 1000.0;
+                }
+            }
+        }
+        m_lastPlaybackSecs = curSecs;
+    }, Asyncable::Mode::SetReplace);
 
-    playbackController()->isPlayingChanged().onReceive(this, [this](bool playing) {
-        if (!playing && m_recordState != RecordingModeState::Inactive) {
+    if (!playbackController()->isPlaying()) {
+        dispatcher()->dispatch("play");
+    }
+
+    playbackController()->isPlayingChanged().onNotify(this, [this]() {
+        if (!playbackController()->isPlaying() && m_recordState != RecordingModeState::Inactive) {
             stopRecording();
         }
-    }, muse::async::Asyncable::Mode::SetReplace);
+    }, Asyncable::Mode::SetReplace);
 }
 
 void NotationMidiInput::stopRecording()
@@ -651,8 +712,10 @@ void NotationMidiInput::stopRecording()
 
     Score* sc = score();
     if (prevState == RecordingModeState::Recording && sc && !m_recordedNotes.empty()) {
-        double playbackSecs = std::max(0.0, static_cast<double>(playbackController()->playbackPosition()) - 0.045);
-        int endTick = sc->utime2utick(playbackSecs);
+        double elapsedSecs = m_recordElapsedTimer.isValid() ? (m_recordElapsedTimer.elapsed() / 1000.0) : 0.0;
+        double beatsPerSec = sc->tempo(Fraction::fromTicks(m_recordingStartTick)).val;
+        int totalTicks = static_cast<int>(std::round(elapsedSecs * beatsPerSec * Constants::DIVISION));
+        int endTick = m_recordingStartTick + std::max(0, totalTicks);
         for (const auto& [pitch, activeNote] : m_recordingActiveNotes) {
             int dTick = std::max(1, endTick - activeNote.startTick);
             m_recordedNotes.push_back({ pitch, activeNote.velocity, activeNote.startTick, dTick });
@@ -660,14 +723,11 @@ void NotationMidiInput::stopRecording()
         m_recordingActiveNotes.clear();
 
         if (playbackController()->isPlaying()) {
-            playbackController()->stop();
+            dispatcher()->dispatch("play");
         }
 
         int gridTicks = 120; // 1/16 grid
-        staff_idx_t staffIdx = sc->inputState().staffIdx();
-        if ((staffIdx == muse::nidx || staffIdx >= sc->nstaves()) && sc->selection().element()) {
-            staffIdx = sc->selection().element()->staffIdx();
-        }
+        staff_idx_t staffIdx = m_recordingStaffIdx;
         if (staffIdx == muse::nidx || staffIdx >= sc->nstaves()) {
             staffIdx = 0;
         }
@@ -787,13 +847,13 @@ void NotationMidiInput::stopRecording()
             mu::engraving::MidiRecorder::writeToScore(sc, staffIdx, m_recordingStartTick, chords);
         }
     } else if (playbackController()->isPlaying()) {
-        playbackController()->stop();
+        dispatcher()->dispatch("play");
     }
 
     disableMetronome();
 
     if (m_shouldDisableCountIn || configuration()->isCountInEnabled()) {
-        playbackController()->toggleCountIn();
+        dispatcher()->dispatch("countin");
         m_shouldDisableCountIn = false;
     }
 }

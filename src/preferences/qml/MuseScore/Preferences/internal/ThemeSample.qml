@@ -58,7 +58,7 @@ Rectangle {
 
             Rectangle {
                 height: 38
-                width: parent.width
+                width: (parent && parent.width > 0) ? parent.width : 650
 
                 radius: 3
                 color: root.theme.backgroundPrimaryColor
@@ -73,7 +73,7 @@ Rectangle {
                     spacing: 6
 
                     Rectangle {
-                        width: parent.width
+                        width: (parent && parent.width > 0) ? parent.width : 650
                         height: 4
 
                         radius: 3
@@ -81,7 +81,7 @@ Rectangle {
                     }
 
                     Rectangle {
-                        width: parent.width
+                        width: (parent && parent.width > 0) ? parent.width : 650
                         height: 4
 
                         radius: 3
@@ -89,7 +89,7 @@ Rectangle {
                     }
 
                     Rectangle {
-                        width: parent.width / 2
+                        width: (parent && parent.width > 0) ? parent.width : 650 / 2
                         height: 4
 
                         radius: 3
@@ -99,13 +99,13 @@ Rectangle {
             }
 
             Row {
-                width: parent.width
+                width: (parent && parent.width > 0) ? parent.width : 650
                 height: 12
 
                 spacing: 6
 
                 Rectangle {
-                    height: parent.height
+                    height: (parent && parent.height > 0) ? parent.height : 600
                     width: 34
 
                     radius: 3
@@ -113,7 +113,7 @@ Rectangle {
                 }
 
                 Rectangle {
-                    height: parent.height
+                    height: (parent && parent.height > 0) ? parent.height : 600
                     width: 34
 
                     radius: 3

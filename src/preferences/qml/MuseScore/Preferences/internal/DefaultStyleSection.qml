@@ -36,7 +36,7 @@ BaseSection {
     property ScorePreferencesModel model: null
 
     GridLayout {
-        width: parent.width
+        width: (parent && parent.width > 0) ? parent.width : 650
         columns: 2
         columnSpacing: root.columnSpacing
         rowSpacing: 4

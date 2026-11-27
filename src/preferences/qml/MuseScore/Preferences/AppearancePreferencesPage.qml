@@ -39,11 +39,11 @@ PreferencesPage {
     }
 
     Column {
-        width: parent.width
+        width: (parent && parent.width > 0) ? parent.width : 650
         spacing: root.sectionsSpacing
 
         ThemesSection {
-            width: parent.width
+            width: (parent && parent.width > 0) ? parent.width : 650
 
             themes: appearanceModel.highContrastEnabled ? appearanceModel.highContrastThemes : appearanceModel.generalThemes
             currentThemeCode: appearanceModel.currentThemeCode
@@ -90,7 +90,7 @@ PreferencesPage {
         UiColorsSection {
             id: uiColorsSection
 
-            width: parent.width
+            width: (parent && parent.width > 0) ? parent.width : 650
 
             visible: appearanceModel.highContrastEnabled
 
@@ -114,7 +114,7 @@ PreferencesPage {
         PageSection {
             id: paperSettings
 
-            width: parent.width
+            width: (parent && parent.width > 0) ? parent.width : 650
 
             scoreInversionEnabled: appearanceModel.scoreInversionEnabled
             isOnlyInvertInDarkTheme: appearanceModel.isOnlyInvertInDarkTheme
@@ -161,7 +161,7 @@ PreferencesPage {
         ColorAndWallpaperSection {
             id: backgroundSettings
 
-            width: parent.width
+            width: (parent && parent.width > 0) ? parent.width : 650
 
             title: qsTrc("preferences", "Background")
             wallpaperDialogTitle: qsTrc("preferences", "Choose background wallpaper")

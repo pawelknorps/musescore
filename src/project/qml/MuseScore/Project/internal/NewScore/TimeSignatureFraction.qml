@@ -36,7 +36,7 @@ Row {
 
     property NavigationSection navigationSection: null
     property int navigationPanelOrderStart: 0
-    property int navigationPanelOrderEnd: timeComboBox.navigation.panel.order
+    property int navigationPanelOrderEnd: (timeComboBox.navigation && timeComboBox.navigation.panel ? timeComboBox.navigation.panel.order : 0)
 
     spacing: 12
 
@@ -80,13 +80,19 @@ Row {
 
         popupItemsCount: 4
 
-        navigation.name: "TimeBox"
-        navigation.panel: NavigationPanel {
+        Component.onCompleted: {
+            if (navigation) {
+                navigation.name = "TimeBox"
+                navigation.panel = denomPanel
+                navigation.row = 0
+            }
+        }
+        NavigationPanel {
+            id: denomPanel
             name: "TimeSignatureDenominatorPanel"
             section: root.navigationSection
             order: root.navigationPanelOrderStart + 1
         }
-        navigation.row: 0
 
         currentIndex: timeComboBox.indexOfValue(root.denominator)
 
@@ -94,7 +100,7 @@ Row {
             var resultList = []
 
             var denominators = root.availableDenominators
-            for (var i = 0; i < denominators.length; ++i) {
+            for (var i = 0; i < (denominators ? denominators.length : 0); ++i) {
                 resultList.push({"text" : denominators[i], "value" : denominators[i]})
             }
 

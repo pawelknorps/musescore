@@ -37,7 +37,7 @@ BaseSection {
     StyledListView {
         id: view
 
-        width: parent.width
+        width: (parent && parent.width > 0) ? parent.width : 650
         height: contentHeight
 
         spacing: 4
@@ -78,7 +78,7 @@ BaseSection {
 
     RowLayout {
         visible: root.model.vstEnabled
-        width: parent.width
+        width: (parent && parent.width > 0) ? parent.width : 650
 
         Item { Layout.fillWidth: true }
 

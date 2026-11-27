@@ -37,7 +37,7 @@ BaseSection {
 
     CheckBox {
         id: requireExactSchemaValidationBox
-        width: parent.width
+        width: (parent && parent.width > 0) ? parent.width : 650
 
         text: qsTrc("preferences", "Require exact schema validation")
         navigation.accessible.description: root.requireExactSchemaValidationTooltip

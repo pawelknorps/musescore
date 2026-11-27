@@ -38,7 +38,7 @@ PreferencesPage {
     }
 
     DefaultStyleSection {
-        width: parent.width
+        width: (parent && parent.width > 0) ? parent.width : 650
 
         model: scorePreferencesModel
 

@@ -29,7 +29,7 @@ Column {
 
     default property alias contentData: sectionContent.data
 
-    width: parent.width
+    width: (parent && parent.width > 0) ? parent.width : 650
     spacing: 18
 
     property alias title: titleLabel.text
@@ -58,7 +58,7 @@ Column {
 
     Column {
         id: sectionContent
-        width: parent.width
+        width: (parent && parent.width > 0) ? parent.width : 650
         spacing: root.rowSpacing
     }
 }
