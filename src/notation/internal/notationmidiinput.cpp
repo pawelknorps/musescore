@@ -873,7 +873,16 @@ void NotationMidiInput::stopRecording()
                 mu::engraving::MidiRecorder::analyzeAndQuantize(compensatedNotes, gridTicks, measureTicks, allowTriplets);
             mu::engraving::MidiRecorder::writeToScore(sc, staffIdx, m_recordingStartTick, chords);
         }
-        sc->setLayoutAll();
+        size_t measuresBefore = sc->nmeasures();
+        int maxRecordedEndTick = m_recordingStartTick + measureTicks;
+        for (const auto& rn : compensatedNotes) {
+            maxRecordedEndTick = std::max(maxRecordedEndTick, rn.startTick + rn.durationTicks);
+        }
+        if (sc->nmeasures() > measuresBefore) {
+            sc->setLayoutAll();
+        } else {
+            sc->setLayout(Fraction::fromTicks(m_recordingStartTick), Fraction::fromTicks(maxRecordedEndTick), 0, sc->nstaves() > 0 ? sc->nstaves() - 1 : 0);
+        }
         sc->update();
         if (m_notationInteraction) {
             m_notationInteraction->selectionChanged().notify();
