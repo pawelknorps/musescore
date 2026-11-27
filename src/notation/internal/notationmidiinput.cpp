@@ -192,10 +192,11 @@ void NotationMidiInput::doProcessEvents()
     std::vector<int> notesOff;
     ControllerEventMap controllers;
 
-    if (m_recordState == RecordingModeState::Inactive) {
-        startNoteInputIfNeed();
+    if (m_recordState != RecordingModeState::Inactive) {
+        return;
     }
-    bool isNoteInput = (m_recordState == RecordingModeState::Inactive) && isNoteInputMode();
+    startNoteInputIfNeed();
+    bool isNoteInput = isNoteInputMode();
     bool isSoundPreview = !isNoteInput;
 
     if (isNoteInput && isInputByDuration()) {
@@ -606,6 +607,8 @@ void NotationMidiInput::armRecording()
     }
     m_recordedNotes.clear();
     m_recordingActiveNotes.clear();
+    m_playingNotes.clear();
+    m_eventsQueue.clear();
 
     if (!configuration()->isMetronomeEnabled()) {
         enableMetronome();
@@ -618,7 +621,15 @@ void NotationMidiInput::armRecording()
     }
 
     Score* sc = score();
-    m_recordingStartTick = sc ? std::max(0, sc->inputState().tick().ticks()) : 0;
+    int startTick = 0;
+    if (sc) {
+        if (sc->inputState().tick().ticks() >= 0) {
+            startTick = sc->inputState().tick().ticks();
+        } else if (sc->selection().activeSegment()) {
+            startTick = sc->selection().activeSegment()->tick().ticks();
+        }
+    }
+    m_recordingStartTick = std::max(0, startTick);
     m_recordState = RecordingModeState::Armed;
     playbackController()->play();
 
@@ -682,6 +693,12 @@ void NotationMidiInput::stopRecording()
                 return a.startTick < b.startTick;
             });
 
+            // Track melodic continuity for single-hand passages crossing middle C (60)
+            // Hand state: 0 = none, 1 = upper (right hand), -1 = lower (left hand)
+            int activeSingleHand = 0;
+            int lastMelodyPitch = 60;
+            int lastMelodyEndTick = -10000;
+
             size_t i = 0;
             while (i < sorted.size()) {
                 size_t j = i + 1;
@@ -708,7 +725,6 @@ void NotationMidiInput::stopRecording()
                     }
                 }
 
-                int splitPitch = 60; // fallback C4
                 int maxGap = 0;
                 size_t splitIdx = j;
                 for (size_t k = i; k + 1 < j; ++k) {
@@ -726,16 +742,34 @@ void NotationMidiInput::stopRecording()
                     for (size_t k = splitIdx; k < j; ++k) {
                         upperNotes.push_back(sorted[k]);
                     }
+                    activeSingleHand = 0;
                 } else {
-                    // Single note or tight cluster: decide by median pitch vs C4 (60)
                     int medianPitch = sorted[i + (j - i) / 2].pitch;
+                    int chosenHand = (medianPitch >= 60) ? 1 : -1;
+
+                    // Melodic continuity hysteresis: keep ongoing single-hand melody in the same staff
+                    // when crossing C4 within overlap zone [F3 (53) .. G4 (67)] via stepwise/small intervals (<= 7 semitones)
+                    if (activeSingleHand != 0
+                        && (clusterStart - lastMelodyEndTick) <= 480
+                        && std::abs(medianPitch - lastMelodyPitch) <= 7) {
+                        if (activeSingleHand == -1 && medianPitch <= 67) {
+                            chosenHand = -1;
+                        } else if (activeSingleHand == 1 && medianPitch >= 53) {
+                            chosenHand = 1;
+                        }
+                    }
+
                     for (size_t k = i; k < j; ++k) {
-                        if (medianPitch >= 60) {
+                        if (chosenHand == 1) {
                             upperNotes.push_back(sorted[k]);
                         } else {
                             lowerNotes.push_back(sorted[k]);
                         }
                     }
+
+                    activeSingleHand = chosenHand;
+                    lastMelodyPitch = medianPitch;
+                    lastMelodyEndTick = clusterStart + maxClusterDur;
                 }
                 i = j;
             }
