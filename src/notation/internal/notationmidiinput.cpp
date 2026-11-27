@@ -23,6 +23,7 @@
 #include "audio/main/iaudioconfiguration.h"
 #include <QSpinBox>
 #include <QDialog>
+#include <QLocale>
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -769,28 +770,31 @@ void NotationMidiInput::stopRecording()
         int splitPitch = 60;
         const bool showSplitOption = (sc && sc->nstaves() >= 2);
         {
+            const bool isPl = (QLocale::system().language() == QLocale::Polish);
             QDialog dlg;
-            dlg.setWindowTitle(QString::fromUtf8("Parametry kwantyzacji MIDI"));
-            dlg.setMinimumWidth(340);
+            dlg.setWindowTitle(isPl ? QString::fromUtf8("Parametry kwantyzacji MIDI") : QString::fromUtf8("MIDI Quantization Settings"));
+            dlg.setMinimumWidth(360);
             QVBoxLayout* lay = new QVBoxLayout(&dlg);
-            lay->addWidget(new QLabel(QString::fromUtf8("Metrum taktu: %1/%2").arg(startMeasure ? startMeasure->timesig().numerator() : 4).arg(startMeasure ? startMeasure->timesig().denominator() : 4), &dlg));
+            lay->addWidget(new QLabel((isPl ? QString::fromUtf8("Metrum taktu: %1/%2") : QString::fromUtf8("Time signature: %1/%2"))
+                .arg(startMeasure ? startMeasure->timesig().numerator() : 4)
+                .arg(startMeasure ? startMeasure->timesig().denominator() : 4), &dlg));
             QHBoxLayout* row = new QHBoxLayout();
-            row->addWidget(new QLabel(QString::fromUtf8("Najmniejsza wartość:"), &dlg));
+            row->addWidget(new QLabel(isPl ? QString::fromUtf8("Najmniejsza wartość:") : QString::fromUtf8("Smallest note value:"), &dlg));
             QComboBox* combo = new QComboBox(&dlg);
-            combo->addItem(QString::fromUtf8("Ćwierćnuta (1/4)"), 480);
-            combo->addItem(QString::fromUtf8("Ósemka (1/8)"), 240);
-            combo->addItem(QString::fromUtf8("Szesnastka (1/16)"), 120);
-            combo->addItem(QString::fromUtf8("Trzydziestodwójka (1/32)"), 60);
+            combo->addItem(isPl ? QString::fromUtf8("Ćwierćnuta (1/4)") : QString::fromUtf8("Quarter note (1/4)"), 480);
+            combo->addItem(isPl ? QString::fromUtf8("Ósemka (1/8)") : QString::fromUtf8("Eighth note (1/8)"), 240);
+            combo->addItem(isPl ? QString::fromUtf8("Szesnastka (1/16)") : QString::fromUtf8("Sixteenth note (1/16)"), 120);
+            combo->addItem(isPl ? QString::fromUtf8("Trzydziestodwójka (1/32)") : QString::fromUtf8("Thirty-second note (1/32)"), 60);
             combo->setCurrentIndex(s_lastGridIndex);
             row->addWidget(combo);
             lay->addLayout(row);
-            QCheckBox* trip = new QCheckBox(QString::fromUtf8("Uwzględnij triole (ósemkowe / ćwierćnutowe)"), &dlg);
+            QCheckBox* trip = new QCheckBox(isPl ? QString::fromUtf8("Uwzględnij triole (ósemkowe / ćwierćnutowe)") : QString::fromUtf8("Allow triplets (eighth / quarter)"), &dlg);
             trip->setChecked(s_lastTriplets);
             lay->addWidget(trip);
             QHBoxLayout* latRow = new QHBoxLayout();
             QString latTitle = (bufSize > 0 && smpRate > 0)
-                ? QString::fromUtf8("Kompensacja latencji (bufor %1 @ %2 Hz) [ms]:").arg(bufSize).arg(smpRate)
-                : QString::fromUtf8("Kompensacja latencji audio [ms]:");
+                ? (isPl ? QString::fromUtf8("Kompensacja latencji (bufor %1 @ %2 Hz) [ms]:") : QString::fromUtf8("Audio latency compensation (buffer %1 @ %2 Hz) [ms]:")).arg(bufSize).arg(smpRate)
+                : (isPl ? QString::fromUtf8("Kompensacja latencji audio [ms]:") : QString::fromUtf8("Audio latency compensation [ms]:"));
             latRow->addWidget(new QLabel(latTitle, &dlg));
             QSpinBox* latSpin = new QSpinBox(&dlg);
             latSpin->setRange(0, 200);
@@ -800,20 +804,20 @@ void NotationMidiInput::stopRecording()
             QComboBox* splitCombo = nullptr;
             if (showSplitOption) {
                 QHBoxLayout* splitRow = new QHBoxLayout();
-                splitRow->addWidget(new QLabel(QString::fromUtf8("Punkt podziału rąk (Split):"), &dlg));
+                splitRow->addWidget(new QLabel(isPl ? QString::fromUtf8("Punkt podziału rąk (Split):") : QString::fromUtf8("Hand split point:"), &dlg));
                 splitCombo = new QComboBox(&dlg);
-                splitCombo->addItem(QString::fromUtf8("F3 (poniżej F3 -> lewa ręka)"), 53);
-                splitCombo->addItem(QString::fromUtf8("G3 (poniżej G3 -> lewa ręka)"), 55);
-                splitCombo->addItem(QString::fromUtf8("A3 (poniżej A3 -> lewa ręka)"), 57);
-                splitCombo->addItem(QString::fromUtf8("B3 (poniżej B3 -> lewa ręka)"), 59);
-                splitCombo->addItem(QString::fromUtf8("C4 (poniżej C4 -> lewa ręka)"), 60);
-                splitCombo->addItem(QString::fromUtf8("D4 (poniżej D4 -> lewa ręka)"), 62);
-                splitCombo->addItem(QString::fromUtf8("E4 (poniżej E4 -> lewa ręka)"), 64);
+                splitCombo->addItem(isPl ? QString::fromUtf8("F3 (poniżej F3 -> lewa ręka)") : QString::fromUtf8("F3 (below F3 -> left hand)"), 53);
+                splitCombo->addItem(isPl ? QString::fromUtf8("G3 (poniżej G3 -> lewa ręka)") : QString::fromUtf8("G3 (below G3 -> left hand)"), 55);
+                splitCombo->addItem(isPl ? QString::fromUtf8("A3 (poniżej A3 -> lewa ręka)") : QString::fromUtf8("A3 (below A3 -> left hand)"), 57);
+                splitCombo->addItem(isPl ? QString::fromUtf8("B3 (poniżej B3 -> lewa ręka)") : QString::fromUtf8("B3 (below B3 -> left hand)"), 59);
+                splitCombo->addItem(isPl ? QString::fromUtf8("C4 (poniżej C4 -> lewa ręka)") : QString::fromUtf8("C4 (below C4 -> left hand)"), 60);
+                splitCombo->addItem(isPl ? QString::fromUtf8("D4 (poniżej D4 -> lewa ręka)") : QString::fromUtf8("D4 (below D4 -> left hand)"), 62);
+                splitCombo->addItem(isPl ? QString::fromUtf8("E4 (poniżej E4 -> lewa ręka)") : QString::fromUtf8("E4 (below E4 -> left hand)"), 64);
                 splitCombo->setCurrentIndex(s_lastSplitIndex);
                 splitRow->addWidget(splitCombo);
                 lay->addLayout(splitRow);
             }
-            QPushButton* ok = new QPushButton(QString::fromUtf8("Zastosuj i zapisz nuty"), &dlg);
+            QPushButton* ok = new QPushButton(isPl ? QString::fromUtf8("Zastosuj i zapisz nuty") : QString::fromUtf8("Apply & Write Notes"), &dlg);
             ok->setDefault(true);
             QObject::connect(ok, &QPushButton::clicked, &dlg, &QDialog::accept);
             lay->addWidget(ok);
