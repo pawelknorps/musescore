@@ -458,12 +458,13 @@ void MidiRecorder::writeToScore(
             bool isTripletBeat = hasTripletOffset && (endGroup > idx);
 
             if (isTripletBeat && beatStart >= currentTick) {
-                if (beatStart > currentTick) {
-                    int gapTicks = beatStart - currentTick;
-                    Segment* gapSeg = score->tick2leftSegment(Fraction::fromTicks(currentTick), false, SegmentType::ChordRest);
-                    if (gapSeg) {
-                        score->setNoteRest(gapSeg, track, NoteVal(), Fraction::fromTicks(gapTicks), DirectionV::AUTO);
-                    }
+                while (beatStart > currentTick) {
+                    Measure* curM = score->tick2measure(Fraction::fromTicks(currentTick));
+                    int mEnd = curM ? curM->endTick().ticks() : (currentTick + 480);
+                    int step = std::min({ 480, beatStart - currentTick, mEnd - currentTick });
+                    if (step <= 0) break;
+                    score->setRest(Fraction::fromTicks(currentTick), track, Fraction::fromTicks(step), false, nullptr, false);
+                    currentTick += step;
                 }
 
                 Rest* qRest = score->setRest(Fraction::fromTicks(beatStart), track, Fraction(1, 4), false, nullptr, false);
@@ -548,16 +549,18 @@ void MidiRecorder::writeToScore(
             }
 
             // Fill gap before chord with rests if necessary
-            if (ch.startTick > currentTick) {
-                int gapTicks = ch.startTick - currentTick;
-                Segment* gapSeg = score->tick2leftSegment(Fraction::fromTicks(currentTick), false, SegmentType::ChordRest);
-                if (gapSeg) {
-                    score->setNoteRest(gapSeg, track, NoteVal() /*rest*/, Fraction::fromTicks(gapTicks), DirectionV::AUTO);
-                }
+            while (ch.startTick > currentTick) {
+                Measure* curM = score->tick2measure(Fraction::fromTicks(currentTick));
+                int mEnd = curM ? curM->endTick().ticks() : (currentTick + 480);
+                int step = std::min({ 480, ch.startTick - currentTick, mEnd - currentTick });
+                if (step <= 0) break;
+                score->setRest(Fraction::fromTicks(currentTick), track, Fraction::fromTicks(step), false, nullptr, false);
+                currentTick += step;
             }
 
-            // Insert note/chord at ch.startTick
-            Segment* seg = score->tick2leftSegment(Fraction::fromTicks(ch.startTick), false, SegmentType::ChordRest);
+            // Insert note/chord at exact ch.startTick segment in its measure (never overwrites previous 16ths after tuplets)
+            Measure* noteM = score->tick2measure(Fraction::fromTicks(ch.startTick));
+            Segment* seg = noteM ? noteM->getSegment(SegmentType::ChordRest, Fraction::fromTicks(ch.startTick)) : nullptr;
             if (!seg) {
                 currentTick = ch.endTick();
                 continue;
@@ -606,6 +609,33 @@ void MidiRecorder::writeToScore(
 
             currentTick = ch.endTick();
         }
+    }
+
+    // Puste takty w zakresie nagrania zamieniamy na czysta pauze calotaktowa
+    Measure* startM = score->tick2measure(Fraction::fromTicks(recordingStartTick));
+    int maxEndTick = recordingStartTick;
+    for (const auto& c : chords) {
+        maxEndTick = std::max(maxEndTick, c.endTick());
+    }
+    Measure* endM = score->tick2measure(Fraction::fromTicks(std::max(recordingStartTick, maxEndTick - 1)));
+    const track_idx_t mainTrack = staffIdx * VOICES;
+    for (Measure* m = startM; m; m = m->nextMeasure()) {
+        bool hasChord = false;
+        int restTicks = 0;
+        for (Segment* s = m->first(SegmentType::ChordRest); s; s = s->next(SegmentType::ChordRest)) {
+            EngravingItem* el = s->element(mainTrack);
+            if (!el) continue;
+            if (el->isChord()) {
+                hasChord = true;
+                break;
+            } else if (el->isRest()) {
+                restTicks += toRest(el)->actualTicks().ticks();
+            }
+        }
+        if (!hasChord && restTicks > 0) {
+            score->setRest(m->tick(), mainTrack, m->ticks(), false, nullptr, true);
+        }
+        if (m == endM) break;
     }
 
     score->endCmd();

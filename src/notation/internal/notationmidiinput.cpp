@@ -762,9 +762,12 @@ void NotationMidiInput::stopRecording()
             s_lastLatencyMs = autoLatencyMs;
             s_lastBufSize = bufSize;
         }
+        static int s_lastSplitIndex = 4; // C4 (60)
         int gridTicks = 120;
         bool allowTriplets = false;
         int latencyMs = s_lastLatencyMs;
+        int splitPitch = 60;
+        const bool showSplitOption = (sc && sc->nstaves() >= 2);
         {
             QDialog dlg;
             dlg.setWindowTitle(QString::fromUtf8("Parametry kwantyzacji MIDI"));
@@ -794,6 +797,22 @@ void NotationMidiInput::stopRecording()
             latSpin->setValue(s_lastLatencyMs);
             latRow->addWidget(latSpin);
             lay->addLayout(latRow);
+            QComboBox* splitCombo = nullptr;
+            if (showSplitOption) {
+                QHBoxLayout* splitRow = new QHBoxLayout();
+                splitRow->addWidget(new QLabel(QString::fromUtf8("Punkt podziału rąk (Split):"), &dlg));
+                splitCombo = new QComboBox(&dlg);
+                splitCombo->addItem(QString::fromUtf8("F3 (poniżej F3 -> lewa ręka)"), 53);
+                splitCombo->addItem(QString::fromUtf8("G3 (poniżej G3 -> lewa ręka)"), 55);
+                splitCombo->addItem(QString::fromUtf8("A3 (poniżej A3 -> lewa ręka)"), 57);
+                splitCombo->addItem(QString::fromUtf8("B3 (poniżej B3 -> lewa ręka)"), 59);
+                splitCombo->addItem(QString::fromUtf8("C4 (poniżej C4 -> lewa ręka)"), 60);
+                splitCombo->addItem(QString::fromUtf8("D4 (poniżej D4 -> lewa ręka)"), 62);
+                splitCombo->addItem(QString::fromUtf8("E4 (poniżej E4 -> lewa ręka)"), 64);
+                splitCombo->setCurrentIndex(s_lastSplitIndex);
+                splitRow->addWidget(splitCombo);
+                lay->addLayout(splitRow);
+            }
             QPushButton* ok = new QPushButton(QString::fromUtf8("Zastosuj i zapisz nuty"), &dlg);
             ok->setDefault(true);
             QObject::connect(ok, &QPushButton::clicked, &dlg, &QDialog::accept);
@@ -805,6 +824,10 @@ void NotationMidiInput::stopRecording()
             gridTicks = combo->currentData().toInt();
             allowTriplets = s_lastTriplets;
             latencyMs = s_lastLatencyMs;
+            if (splitCombo) {
+                s_lastSplitIndex = splitCombo->currentIndex();
+                splitPitch = splitCombo->currentData().toInt();
+            }
         }
 
         double beatsPerSecLat = sc->tempo(Fraction::fromTicks(m_recordingStartTick)).val;
@@ -820,18 +843,18 @@ void NotationMidiInput::stopRecording()
 
         Staff* st = sc->staff(staffIdx);
         Part* part = st ? st->part() : nullptr;
-        bool isGrandStaff = (part && part->nstaves() >= 2);
+        bool isGrandStaff = (sc && sc->nstaves() >= 2);
 
         if (isGrandStaff) {
-            staff_idx_t upperStaffIdx = part->staff(0)->idx();
-            staff_idx_t lowerStaffIdx = part->staff(1)->idx();
+            staff_idx_t upperStaffIdx = 0;
+            staff_idx_t lowerStaffIdx = 1;
             std::vector<mu::engraving::RecordedNote> upperNotes;
             std::vector<mu::engraving::RecordedNote> lowerNotes;
 
             // Adaptive hand-splitting: group simultaneous notes (within 60 ticks)
             // and split at the largest interval gap (>= 8 semitones) so close chords
             // like B3-D4-G4 stay together in the right hand above a low bass G2.
-            std::vector<mu::engraving::RecordedNote> sorted = m_recordedNotes;
+            std::vector<mu::engraving::RecordedNote> sorted = compensatedNotes;
             std::sort(sorted.begin(), sorted.end(), [](const auto& a, const auto& b) {
                 if (std::abs(a.startTick - b.startTick) <= 60) {
                     return a.pitch < b.pitch;
@@ -871,17 +894,19 @@ void NotationMidiInput::stopRecording()
                     }
                 }
 
+                // Jesli uzytkownik ustawil konkretny Split Point (np. G3 lub C4), rozdzielamy scisle wg niego
+                // (z zachowaniem wykrywania duzych skokow >= 10 poltonow w obrebie akordu oburecznego)
                 int maxGap = 0;
                 size_t splitIdx = j;
                 for (size_t k = i; k + 1 < j; ++k) {
                     int gap = sorted[k + 1].pitch - sorted[k].pitch;
-                    if (gap > maxGap && sorted[k].pitch < 64 && sorted[k + 1].pitch >= 55) {
+                    if (gap > maxGap && sorted[k].pitch < splitPitch && sorted[k + 1].pitch >= splitPitch - 5) {
                         maxGap = gap;
                         splitIdx = k + 1;
                     }
                 }
 
-                if (maxGap >= 8 && splitIdx < j) {
+                if (maxGap >= 10 && splitIdx < j) {
                     for (size_t k = i; k < splitIdx; ++k) {
                         lowerNotes.push_back(sorted[k]);
                     }
@@ -891,22 +916,10 @@ void NotationMidiInput::stopRecording()
                     activeSingleHand = 0;
                 } else {
                     int medianPitch = sorted[i + (j - i) / 2].pitch;
-                    int chosenHand = (medianPitch >= 60) ? 1 : -1;
-
-                    // Melodic continuity hysteresis: keep ongoing single-hand melody in the same staff
-                    // when crossing C4 within overlap zone [F3 (53) .. G4 (67)] via stepwise/small intervals (<= 7 semitones)
-                    if (activeSingleHand != 0
-                        && (clusterStart - lastMelodyEndTick) <= 480
-                        && std::abs(medianPitch - lastMelodyPitch) <= 7) {
-                        if (activeSingleHand == -1 && medianPitch <= 67) {
-                            chosenHand = -1;
-                        } else if (activeSingleHand == 1 && medianPitch >= 53) {
-                            chosenHand = 1;
-                        }
-                    }
+                    int chosenHand = (medianPitch >= splitPitch) ? 1 : -1;
 
                     for (size_t k = i; k < j; ++k) {
-                        if (chosenHand == 1) {
+                        if (sorted[k].pitch >= splitPitch) {
                             upperNotes.push_back(sorted[k]);
                         } else {
                             lowerNotes.push_back(sorted[k]);
