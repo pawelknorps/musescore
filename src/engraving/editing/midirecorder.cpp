@@ -82,16 +82,6 @@ std::vector<QuantizedChord> MidiRecorder::analyzeAndQuantize(
         return ticks;
     };
 
-    auto snapTick = [&](int rawTick, bool isDuration) -> int {
-        int binTick = static_cast<int>(std::round(static_cast<double>(rawTick) / gridTicks)) * gridTicks;
-        binTick = isDuration ? std::max(gridTicks, binTick) : std::max(0, binTick);
-        if (!allowTriplets) return binTick;
-        int tripGrid = (gridTicks >= 240) ? 160 : 80;
-        int tripTick = static_cast<int>(std::round(static_cast<double>(rawTick) / tripGrid)) * tripGrid;
-        tripTick = isDuration ? std::max(tripGrid, tripTick) : std::max(0, tripTick);
-        return (std::abs(rawTick - tripTick) + 10 < std::abs(rawTick - binTick)) ? tripTick : binTick;
-    };
-
     // Grupowanie surowych uderzen po beatach (480 tickow = 100% cwiercnuty)
     // i procentowe porownanie wzorcow rytmicznych (Triola 33/33/33 vs 8+16+16 vs 16+16+8 vs 16+8+16)
     std::vector<bool> isTripletNote(clusteredNotes.size(), false);

@@ -845,8 +845,6 @@ void NotationMidiInput::stopRecording()
             staffIdx = 0;
         }
 
-        Staff* st = sc->staff(staffIdx);
-        Part* part = st ? st->part() : nullptr;
         bool isGrandStaff = (sc && sc->nstaves() >= 2);
 
         if (isGrandStaff) {
