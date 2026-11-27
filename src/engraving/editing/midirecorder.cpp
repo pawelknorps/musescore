@@ -1,5 +1,7 @@
+#include "dom/rest.h"
 #include "dom/factory.h"
 #include "dom/tie.h"
+#include "dom/tuplet.h"
 /*
  * SPDX-License-Identifier: GPL-3.0-only
  * MuseScore-Studio-CLA-applies
@@ -39,7 +41,9 @@ using namespace mu::engraving;
 
 std::vector<QuantizedChord> MidiRecorder::analyzeAndQuantize(
     const std::vector<RecordedNote>& rawNotes,
-    int gridTicks)
+    int gridTicks,
+    int measureTicks,
+    bool allowTriplets)
 {
     std::vector<QuantizedChord> result;
     if (rawNotes.empty() || gridTicks <= 0) {
@@ -58,7 +62,7 @@ std::vector<QuantizedChord> MidiRecorder::analyzeAndQuantize(
         return a.startTick < b.startTick;
     });
 
-    const int chordToleranceTicks = 45;
+    const int chordToleranceTicks = 15;
     for (size_t i = 1; i < clusteredNotes.size(); ++i) {
         if (clusteredNotes[i].startTick - clusteredNotes[i - 1].startTick <= chordToleranceTicks) {
             clusteredNotes[i].startTick = clusteredNotes[i - 1].startTick;
@@ -78,11 +82,96 @@ std::vector<QuantizedChord> MidiRecorder::analyzeAndQuantize(
         return ticks;
     };
 
-    for (const auto& rn : clusteredNotes) {
-        int qStart = std::max(0, static_cast<int>(std::round(static_cast<double>(rn.startTick) / gridTicks)) * gridTicks);
-        int qDur = std::max(gridTicks, static_cast<int>(std::round(static_cast<double>(rn.durationTicks) / gridTicks)) * gridTicks);
-        qDur = cleanDuration(qDur);
-        qNotes.push_back({ rn.pitch, qStart, qDur });
+    auto snapTick = [&](int rawTick, bool isDuration) -> int {
+        int binTick = static_cast<int>(std::round(static_cast<double>(rawTick) / gridTicks)) * gridTicks;
+        binTick = isDuration ? std::max(gridTicks, binTick) : std::max(0, binTick);
+        if (!allowTriplets) return binTick;
+        int tripGrid = (gridTicks >= 240) ? 160 : 80;
+        int tripTick = static_cast<int>(std::round(static_cast<double>(rawTick) / tripGrid)) * tripGrid;
+        tripTick = isDuration ? std::max(tripGrid, tripTick) : std::max(0, tripTick);
+        return (std::abs(rawTick - tripTick) + 10 < std::abs(rawTick - binTick)) ? tripTick : binTick;
+    };
+
+    // Grupowanie surowych uderzen po beatach (480 tickow = 100% cwiercnuty)
+    // i procentowe porownanie wzorcow rytmicznych (Triola 33/33/33 vs 8+16+16 vs 16+16+8 vs 16+8+16)
+    std::vector<bool> isTripletNote(clusteredNotes.size(), false);
+    std::vector<int> forcedStart(clusteredNotes.size(), -1);
+    std::vector<int> forcedDur(clusteredNotes.size(), -1);
+
+    if (allowTriplets) {
+        for (size_t i = 0; i < clusteredNotes.size(); ) {
+            int beatIdx = (clusteredNotes[i].startTick + 75) / 480;
+            int beatStart = beatIdx * 480;
+            size_t j = i;
+            int distinctOnsets = 0;
+            int prevOnset = -1;
+            while (j < clusteredNotes.size() && ((clusteredNotes[j].startTick + 75) / 480) == beatIdx) {
+                if (clusteredNotes[j].startTick != prevOnset) {
+                    if (distinctOnsets >= 3) {
+                        break;
+                    }
+                    ++distinctOnsets;
+                    prevOnset = clusteredNotes[j].startTick;
+                }
+                ++j;
+            }
+
+            // Zbieramy unikalne punkty startu uderzen w tym bicie
+            std::vector<int> onsets;
+            for (size_t k = i; k < j; ++k) {
+                if (onsets.empty() || clusteredNotes[k].startTick != onsets.back()) {
+                    onsets.push_back(clusteredNotes[k].startTick);
+                }
+            }
+
+            if (onsets.size() == 3) {
+                double d1 = (onsets.at(1) - onsets.at(0)) / 480.0;
+                double d2 = (onsets.at(2) - onsets.at(0)) / 480.0;
+
+                double errTriplet = std::abs(d1 - (1.0 / 3.0)) + std::abs(d2 - (2.0 / 3.0));
+                double err8_16_16 = std::abs(d1 - 0.50) + std::abs(d2 - 0.75);
+                double err16_16_8 = std::abs(d1 - 0.25) + std::abs(d2 - 0.50);
+                double err16_8_16 = std::abs(d1 - 0.25) + std::abs(d2 - 0.75);
+
+                double bestBinaryErr = std::min({ err8_16_16, err16_16_8, err16_8_16 });
+                if (gridTicks >= 240 || errTriplet <= bestBinaryErr + 0.12) {
+                    int currentSlot = 0;
+                    int lastRawOnset = clusteredNotes.at(i).startTick;
+                    for (size_t k = i; k < j; ++k) {
+                        if (clusteredNotes.at(k).startTick != lastRawOnset) {
+                            currentSlot = std::min(2, currentSlot + 1);
+                            lastRawOnset = clusteredNotes.at(k).startTick;
+                        }
+                        isTripletNote.at(k) = true;
+                        forcedStart.at(k) = beatStart + currentSlot * 160;
+                        forcedDur.at(k) = 160;
+                    }
+                }
+            } else if (onsets.size() == 2) {
+                double d1 = (onsets.at(1) - onsets.at(0)) / 480.0;
+                if (std::abs(d1 - (2.0 / 3.0)) <= 0.11) {
+                    for (size_t k = i; k < j; ++k) {
+                        int slot = (clusteredNotes.at(k).startTick == onsets.at(0)) ? 0 : 2;
+                        isTripletNote.at(k) = true;
+                        forcedStart.at(k) = beatStart + slot * 160;
+                        forcedDur.at(k) = 160;
+                    }
+                }
+            }
+            i = j;
+        }
+    }
+
+    for (size_t k = 0; k < clusteredNotes.size(); ++k) {
+        const auto& rn = clusteredNotes[k];
+        if (isTripletNote[k]) {
+            qNotes.push_back({ rn.pitch, forcedStart[k], forcedDur[k] });
+        } else {
+            int qStart = std::max(0, static_cast<int>(std::round(static_cast<double>(rn.startTick) / gridTicks)) * gridTicks);
+            int qDur = std::max(gridTicks, static_cast<int>(std::round(static_cast<double>(rn.durationTicks) / gridTicks)) * gridTicks);
+            qDur = cleanDuration(qDur);
+            qNotes.push_back({ rn.pitch, qStart, qDur });
+        }
     }
 
     // Sort quantized notes by startTick, then durationTicks descending, then pitch
@@ -151,11 +240,17 @@ std::vector<QuantizedChord> MidiRecorder::analyzeAndQuantize(
 
     // Snap long chord durations within +-140 ticks to clean musical note values
     // (eliminates 840-tick double-dotted quarters + 1/16 rest and 2040-tick trailing 1/16 ties)
+    const int mTicks = (measureTicks > 0) ? measureTicks : 1920;
     const int cleanDurations[] = { 480, 960, 1440, 1920, 2400, 2880, 3360, 3840 };
+    int snapTolerance = std::min(140, gridTicks / 2 + 20);
     for (auto& ch : groupedChords) {
         std::sort(ch.pitches.begin(), ch.pitches.end());
+        if (allowTriplets && (ch.durationTicks % 160 == 0 || ch.durationTicks % 80 == 0) && (ch.durationTicks % 480 != 0)) {
+            continue;
+        }
         for (int targetDur : cleanDurations) {
-            if (std::abs(ch.durationTicks - targetDur) <= 140) {
+            if (targetDur > mTicks && (targetDur % mTicks != 0)) continue;
+            if (std::abs(ch.durationTicks - targetDur) <= snapTolerance) {
                 ch.durationTicks = targetDur;
                 break;
             }
@@ -219,7 +314,7 @@ std::vector<QuantizedChord> MidiRecorder::analyzeAndQuantize(
     for (const auto& ch : groupedChords) {
         maxTick = std::max(maxTick, ch.endTick());
     }
-    const int barTicks = 1920;
+    const int barTicks = (measureTicks > 0) ? measureTicks : 1920;
     for (int barStart = 0; barStart <= maxTick; barStart += barTicks) {
         int barEnd = barStart + barTicks;
         double sum0 = 0.0, sum1 = 0.0;
@@ -291,6 +386,13 @@ void MidiRecorder::writeToScore(
     }
 
     score->startCmd(muse::TranslatableString::untranslatable("Real-time MIDI recording"));
+    int maxRequiredTick = recordingStartTick;
+    for (const auto& ch : chords) maxRequiredTick = std::max(maxRequiredTick, ch.endTick());
+    if (Measure* lastM = score->lastMeasure()) {
+        int curEnd = lastM->endTick().ticks();
+        int mLen = lastM->ticks().ticks() > 0 ? lastM->ticks().ticks() : 1920;
+        if (maxRequiredTick > curEnd) score->appendMeasures((maxRequiredTick - curEnd + mLen - 1) / mLen);
+    }
 
     for (int v = 0; v < static_cast<int>(VOICES); ++v) {
         if (voiceChords[v].empty()) {
@@ -311,9 +413,119 @@ void MidiRecorder::writeToScore(
             }
         }
 
-        for (const auto& ch : voiceChords[v]) {
+        for (size_t idx = 0; idx < voiceChords[v].size(); ++idx) {
+            const auto& ch = voiceChords[v][idx];
             if (ch.pitches.empty()) {
                 continue;
+            }
+
+            // Sprawdzamy, czy ten dzwiek (lub grupa 2-3 dzwiekow w tej samej cwiercnucie) tworzy triole osemkowa (160/320 tickow)
+            int beatStart = (ch.startTick / 480) * 480;
+            size_t endGroup = idx;
+            // Zbieramy wszystkie nuty, ktorych POCZATEK (startTick) miesci sie w tym bicie [beatStart, beatStart + 480)
+            while (endGroup + 1 < voiceChords[v].size()
+                   && voiceChords[v][endGroup + 1].startTick >= beatStart
+                   && voiceChords[v][endGroup + 1].startTick < beatStart + 480) {
+                ++endGroup;
+            }
+            bool hasTripletOffset = false;
+            for (size_t g = idx; g <= endGroup; ++g) {
+                int off = voiceChords[v][g].startTick - beatStart;
+                if (off == 160 || off == 320) {
+                    hasTripletOffset = true;
+                    break;
+                }
+            }
+            bool isTripletBeat = hasTripletOffset && (endGroup > idx);
+
+            if (isTripletBeat && beatStart >= currentTick) {
+                if (beatStart > currentTick) {
+                    int gapTicks = beatStart - currentTick;
+                    Segment* gapSeg = score->tick2leftSegment(Fraction::fromTicks(currentTick), false, SegmentType::ChordRest);
+                    if (gapSeg) {
+                        score->setNoteRest(gapSeg, track, NoteVal(), Fraction::fromTicks(gapTicks), DirectionV::AUTO);
+                    }
+                }
+
+                Rest* qRest = score->setRest(Fraction::fromTicks(beatStart), track, Fraction(1, 4), false, nullptr, false);
+                if (qRest) {
+                    Tuplet* tuplet = score->addTuplet(qRest, Fraction(3, 2), TupletNumberType::SHOW_NUMBER, TupletBracketType::AUTO_BRACKET);
+                    if (tuplet) {
+                        std::array<const QuantizedChord*, 3> slotChords = { nullptr, nullptr, nullptr };
+                        size_t groupCount = endGroup - idx + 1;
+                        if (groupCount == 3) {
+                            for (int s = 0; s < 3; ++s) {
+                                if (!voiceChords[v][idx + s].pitches.empty()) {
+                                    slotChords[s] = &voiceChords[v][idx + s];
+                                }
+                            }
+                        } else {
+                            for (size_t g = idx; g <= endGroup; ++g) {
+                                int s = (voiceChords[v][g].startTick - beatStart) / 160;
+                                if (s >= 0 && s < 3 && !voiceChords[v][g].pitches.empty()) {
+                                    slotChords[s] = &voiceChords[v][g];
+                                }
+                            }
+                        }
+
+                        // Usuwamy domyslne pauzy z tuplet i wstawiamy 3 czyste sloty na dokladnych tickach +0, +160, +320
+                        std::vector<DurationElement*> initEls = tuplet->elements();
+                        for (DurationElement* de : initEls) {
+                            tuplet->remove(de);
+                            if (de && de->isChordRest()) {
+                                ChordRest* cr = toChordRest(de);
+                                if (cr->segment()) {
+                                    cr->segment()->removeElement(track);
+                                }
+                            }
+                        }
+
+                        Measure* m = score->tick2measure(Fraction::fromTicks(beatStart));
+                        for (int s = 0; s < 3; ++s) {
+                            Fraction slotTick = Fraction::fromTicks(beatStart + s * 160);
+                            Segment* slotSeg = m ? m->getSegment(SegmentType::ChordRest, slotTick) : nullptr;
+                            if (!slotSeg) continue;
+
+                            if (slotChords.at(s) && !slotChords.at(s)->pitches.empty()) {
+                                Chord* chord = Factory::createChord(slotSeg);
+                                chord->setTrack(track);
+                                chord->setDurationType(DurationType::V_EIGHTH);
+                                chord->setTicks(Fraction(1, 8));
+                                chord->setTuplet(tuplet);
+                                chord->setParent(slotSeg);
+                                for (int pitch : slotChords.at(s)->pitches) {
+                                    NoteVal nv = score->noteVal(pitch, staffIdx, true);
+                                    Note* note = Factory::createNote(chord);
+                                    note->setParent(chord);
+                                    note->setTrack(track);
+                                    note->setNval(nv);
+                                    chord->add(note);
+                                }
+                                slotSeg->add(chord);
+                                tuplet->add(chord);
+                            } else {
+                                Rest* rest = Factory::createRest(slotSeg, TDuration(DurationType::V_EIGHTH));
+                                rest->setTrack(track);
+                                rest->setTicks(Fraction(1, 8));
+                                rest->setTuplet(tuplet);
+                                rest->setParent(slotSeg);
+                                slotSeg->add(rest);
+                                tuplet->add(rest);
+                            }
+                        }
+                    }
+                }
+
+                currentTick = beatStart + 480;
+                idx = endGroup;
+                continue;
+            }
+
+            // Zabezpieczenie: jesli pojedyncza nuta poza triola ma nietypowa dlugosc triolowa (np. 160),
+            // zaokraglamy ja do najblizszej czystej wartosci binarnej (120/240), zeby uniknac lukow 1/32+1/64+1/128!
+            int safeDuration = ch.durationTicks;
+            if (safeDuration % 60 != 0) {
+                safeDuration = std::max(120, static_cast<int>(std::round(static_cast<double>(safeDuration) / 120.0)) * 120);
             }
 
             // Fill gap before chord with rests if necessary
@@ -333,7 +545,7 @@ void MidiRecorder::writeToScore(
             }
 
             NoteVal nv0 = score->noteVal(ch.pitches[0], staffIdx, true);
-            score->setNoteRest(seg, track, nv0, Fraction::fromTicks(ch.durationTicks), DirectionV::AUTO);
+            score->setNoteRest(seg, track, nv0, Fraction::fromTicks(safeDuration), DirectionV::AUTO);
 
             // If chord has multiple notes, add remaining pitches to the created Chord element
             // AND propagate them across any tied chords spanning barlines!

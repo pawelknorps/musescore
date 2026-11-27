@@ -20,6 +20,15 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 #include "notationmidiinput.h"
+#include "audio/main/iaudioconfiguration.h"
+#include <QSpinBox>
+#include <QDialog>
+#include <QVBoxLayout>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QComboBox>
+#include <QCheckBox>
+#include <QPushButton>
 
 #include <QGuiApplication>
 
@@ -711,8 +720,8 @@ void NotationMidiInput::stopRecording()
     m_recordState = RecordingModeState::Inactive;
 
     Score* sc = score();
-    if (prevState == RecordingModeState::Recording && sc && !m_recordedNotes.empty()) {
-        double elapsedSecs = m_recordElapsedTimer.isValid() ? (m_recordElapsedTimer.elapsed() / 1000.0) : 0.0;
+    if (prevState == RecordingModeState::Recording && sc) {
+        double elapsedSecs = m_recordBasePlaybackSecs + (m_recordElapsedTimer.isValid() ? (m_recordElapsedTimer.elapsed() / 1000.0) : 0.0);
         double beatsPerSec = sc->tempo(Fraction::fromTicks(m_recordingStartTick)).val;
         int totalTicks = static_cast<int>(std::round(elapsedSecs * beatsPerSec * Constants::DIVISION));
         int endTick = m_recordingStartTick + std::max(0, totalTicks);
@@ -721,12 +730,89 @@ void NotationMidiInput::stopRecording()
             m_recordedNotes.push_back({ pitch, activeNote.velocity, activeNote.startTick, dTick });
         }
         m_recordingActiveNotes.clear();
+    }
+
+    if (prevState == RecordingModeState::Recording && sc && !m_recordedNotes.empty()) {
 
         if (playbackController()->isPlaying()) {
             dispatcher()->dispatch("play");
         }
 
-        int gridTicks = 120; // 1/16 grid
+        int measureTicks = 1920;
+        Measure* startMeasure = sc->tick2measure(Fraction::fromTicks(m_recordingStartTick));
+        if (startMeasure && startMeasure->ticks().ticks() > 0) {
+            measureTicks = startMeasure->ticks().ticks();
+        }
+        static int s_lastGridIndex = 2;
+        static bool s_lastTriplets = false;
+        static int s_lastLatencyMs = -1;
+        unsigned int bufSize = 0;
+        unsigned int smpRate = 0;
+        int autoLatencyMs = 20;
+        if (auto audioCfg = muse::modularity::globalIoc()->resolve<muse::audio::IAudioConfiguration>("notation")) {
+            bufSize = audioCfg->driverBufferSize();
+            smpRate = audioCfg->sampleRate();
+            if (bufSize > 0 && smpRate > 0) {
+                double twoPeriodsMs = (static_cast<double>(bufSize) / static_cast<double>(smpRate)) * 2000.0;
+                autoLatencyMs = static_cast<int>(std::round(twoPeriodsMs));
+            }
+        }
+        static unsigned int s_lastBufSize = 0;
+        if (s_lastLatencyMs < 0 || s_lastBufSize != bufSize) {
+            s_lastLatencyMs = autoLatencyMs;
+            s_lastBufSize = bufSize;
+        }
+        int gridTicks = 120;
+        bool allowTriplets = false;
+        int latencyMs = s_lastLatencyMs;
+        {
+            QDialog dlg;
+            dlg.setWindowTitle(QString::fromUtf8("Parametry kwantyzacji MIDI"));
+            dlg.setMinimumWidth(340);
+            QVBoxLayout* lay = new QVBoxLayout(&dlg);
+            lay->addWidget(new QLabel(QString::fromUtf8("Metrum taktu: %1/%2").arg(startMeasure ? startMeasure->timesig().numerator() : 4).arg(startMeasure ? startMeasure->timesig().denominator() : 4), &dlg));
+            QHBoxLayout* row = new QHBoxLayout();
+            row->addWidget(new QLabel(QString::fromUtf8("Najmniejsza wartość:"), &dlg));
+            QComboBox* combo = new QComboBox(&dlg);
+            combo->addItem(QString::fromUtf8("Ćwierćnuta (1/4)"), 480);
+            combo->addItem(QString::fromUtf8("Ósemka (1/8)"), 240);
+            combo->addItem(QString::fromUtf8("Szesnastka (1/16)"), 120);
+            combo->addItem(QString::fromUtf8("Trzydziestodwójka (1/32)"), 60);
+            combo->setCurrentIndex(s_lastGridIndex);
+            row->addWidget(combo);
+            lay->addLayout(row);
+            QCheckBox* trip = new QCheckBox(QString::fromUtf8("Uwzględnij triole (ósemkowe / ćwierćnutowe)"), &dlg);
+            trip->setChecked(s_lastTriplets);
+            lay->addWidget(trip);
+            QHBoxLayout* latRow = new QHBoxLayout();
+            QString latTitle = (bufSize > 0 && smpRate > 0)
+                ? QString::fromUtf8("Kompensacja latencji (bufor %1 @ %2 Hz) [ms]:").arg(bufSize).arg(smpRate)
+                : QString::fromUtf8("Kompensacja latencji audio [ms]:");
+            latRow->addWidget(new QLabel(latTitle, &dlg));
+            QSpinBox* latSpin = new QSpinBox(&dlg);
+            latSpin->setRange(0, 200);
+            latSpin->setValue(s_lastLatencyMs);
+            latRow->addWidget(latSpin);
+            lay->addLayout(latRow);
+            QPushButton* ok = new QPushButton(QString::fromUtf8("Zastosuj i zapisz nuty"), &dlg);
+            ok->setDefault(true);
+            QObject::connect(ok, &QPushButton::clicked, &dlg, &QDialog::accept);
+            lay->addWidget(ok);
+            dlg.exec();
+            s_lastGridIndex = combo->currentIndex();
+            s_lastTriplets = trip->isChecked();
+            s_lastLatencyMs = latSpin->value();
+            gridTicks = combo->currentData().toInt();
+            allowTriplets = s_lastTriplets;
+            latencyMs = s_lastLatencyMs;
+        }
+
+        double beatsPerSecLat = sc->tempo(Fraction::fromTicks(m_recordingStartTick)).val;
+        int latencyTicks = static_cast<int>(std::round((latencyMs / 1000.0) * beatsPerSecLat * Constants::DIVISION));
+        std::vector<mu::engraving::RecordedNote> compensatedNotes = m_recordedNotes;
+        for (auto& rn : compensatedNotes) {
+            rn.startTick = std::max(m_recordingStartTick, rn.startTick - latencyTicks);
+        }
         staff_idx_t staffIdx = m_recordingStaffIdx;
         if (staffIdx == muse::nidx || staffIdx >= sc->nstaves()) {
             staffIdx = 0;
@@ -834,17 +920,27 @@ void NotationMidiInput::stopRecording()
                 i = j;
             }
             if (!upperNotes.empty()) {
-                auto upperChords = mu::engraving::MidiRecorder::analyzeAndQuantize(upperNotes, gridTicks);
+                auto upperChords = mu::engraving::MidiRecorder::analyzeAndQuantize(upperNotes, gridTicks, measureTicks, allowTriplets);
                 mu::engraving::MidiRecorder::writeToScore(sc, upperStaffIdx, m_recordingStartTick, upperChords);
             }
             if (!lowerNotes.empty()) {
-                auto lowerChords = mu::engraving::MidiRecorder::analyzeAndQuantize(lowerNotes, gridTicks);
+                auto lowerChords = mu::engraving::MidiRecorder::analyzeAndQuantize(lowerNotes, gridTicks, measureTicks, allowTriplets);
                 mu::engraving::MidiRecorder::writeToScore(sc, lowerStaffIdx, m_recordingStartTick, lowerChords);
             }
         } else {
             std::vector<mu::engraving::QuantizedChord> chords =
-                mu::engraving::MidiRecorder::analyzeAndQuantize(m_recordedNotes, gridTicks);
+                mu::engraving::MidiRecorder::analyzeAndQuantize(compensatedNotes, gridTicks, measureTicks, allowTriplets);
             mu::engraving::MidiRecorder::writeToScore(sc, staffIdx, m_recordingStartTick, chords);
+        }
+        sc->setLayoutAll();
+        sc->update();
+        if (m_notationInteraction) {
+            m_notationInteraction->selectionChanged().notify();
+        }
+        sc->setLayoutAll();
+        sc->update();
+        if (m_notationInteraction) {
+            m_notationInteraction->selectionChanged().notify();
         }
     } else if (playbackController()->isPlaying()) {
         dispatcher()->dispatch("play");
