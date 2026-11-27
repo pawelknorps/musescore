@@ -851,87 +851,15 @@ void NotationMidiInput::stopRecording()
             std::vector<mu::engraving::RecordedNote> upperNotes;
             std::vector<mu::engraving::RecordedNote> lowerNotes;
 
-            // Adaptive hand-splitting: group simultaneous notes (within 60 ticks)
-            // and split at the largest interval gap (>= 8 semitones) so close chords
-            // like B3-D4-G4 stay together in the right hand above a low bass G2.
-            std::vector<mu::engraving::RecordedNote> sorted = compensatedNotes;
-            std::sort(sorted.begin(), sorted.end(), [](const auto& a, const auto& b) {
-                if (std::abs(a.startTick - b.startTick) <= 60) {
-                    return a.pitch < b.pitch;
-                }
-                return a.startTick < b.startTick;
-            });
-
-            // Track melodic continuity for single-hand passages crossing middle C (60)
-            // Hand state: 0 = none, 1 = upper (right hand), -1 = lower (left hand)
-            int activeSingleHand = 0;
-            int lastMelodyPitch = 60;
-            int lastMelodyEndTick = -10000;
-
-            size_t i = 0;
-            while (i < sorted.size()) {
-                size_t j = i + 1;
-                int clusterStart = sorted[i].startTick;
-                while (j < sorted.size() && std::abs(sorted[j].startTick - clusterStart) <= 60) {
-                    ++j;
-                }
-                // Cluster is sorted[i .. j-1] sorted by pitch ascending
-                std::sort(sorted.begin() + i, sorted.begin() + j, [](const auto& a, const auto& b) {
-                    return a.pitch < b.pitch;
-                });
-
-                // Unify release across hands ONLY for long sustained chords (>= half note = 960 ticks)
-                // when the release gap is tiny (<= 150 ticks), preserving dotted rhythms (e.g. dotted 8th + 16th)
-                int maxClusterDur = 0;
-                for (size_t k = i; k < j; ++k) {
-                    maxClusterDur = std::max(maxClusterDur, sorted[k].durationTicks);
-                }
-                if (maxClusterDur >= 960) {
-                    for (size_t k = i; k < j; ++k) {
-                        if (maxClusterDur - sorted[k].durationTicks <= 150) {
-                            sorted[k].durationTicks = maxClusterDur;
-                        }
-                    }
-                }
-
-                // Jesli uzytkownik ustawil konkretny Split Point (np. G3 lub C4), rozdzielamy scisle wg niego
-                // (z zachowaniem wykrywania duzych skokow >= 10 poltonow w obrebie akordu oburecznego)
-                int maxGap = 0;
-                size_t splitIdx = j;
-                for (size_t k = i; k + 1 < j; ++k) {
-                    int gap = sorted[k + 1].pitch - sorted[k].pitch;
-                    if (gap > maxGap && sorted[k].pitch < splitPitch && sorted[k + 1].pitch >= splitPitch - 5) {
-                        maxGap = gap;
-                        splitIdx = k + 1;
-                    }
-                }
-
-                if (maxGap >= 10 && splitIdx < j) {
-                    for (size_t k = i; k < splitIdx; ++k) {
-                        lowerNotes.push_back(sorted[k]);
-                    }
-                    for (size_t k = splitIdx; k < j; ++k) {
-                        upperNotes.push_back(sorted[k]);
-                    }
-                    activeSingleHand = 0;
+            // Scisly, bezwarunkowy podzial rak wedlug wybranego w oknie punktu podzialu (splitPitch):
+            for (const auto& rn : compensatedNotes) {
+                if (rn.pitch >= splitPitch) {
+                    upperNotes.push_back(rn);
                 } else {
-                    int medianPitch = sorted[i + (j - i) / 2].pitch;
-                    int chosenHand = (medianPitch >= splitPitch) ? 1 : -1;
-
-                    for (size_t k = i; k < j; ++k) {
-                        if (sorted[k].pitch >= splitPitch) {
-                            upperNotes.push_back(sorted[k]);
-                        } else {
-                            lowerNotes.push_back(sorted[k]);
-                        }
-                    }
-
-                    activeSingleHand = chosenHand;
-                    lastMelodyPitch = medianPitch;
-                    lastMelodyEndTick = clusterStart + maxClusterDur;
+                    lowerNotes.push_back(rn);
                 }
-                i = j;
             }
+
             if (!upperNotes.empty()) {
                 auto upperChords = mu::engraving::MidiRecorder::analyzeAndQuantize(upperNotes, gridTicks, measureTicks, allowTriplets);
                 mu::engraving::MidiRecorder::writeToScore(sc, upperStaffIdx, m_recordingStartTick, upperChords);

@@ -607,7 +607,7 @@ void MidiRecorder::writeToScore(
                 }
             }
 
-            currentTick = ch.endTick();
+            currentTick = ch.startTick + safeDuration;
         }
     }
 
