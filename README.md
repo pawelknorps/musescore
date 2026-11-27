@@ -1,3 +1,27 @@
+# MuseScore Realtime (Unofficial AI-Assisted Community Fork)
+
+> **Important Notice:** This is an unofficial, experimental hobbyist fork of **MuseScore Studio 4.7**, **coded with the assistance of AI**. It was created for personal use and is shared **"AS IS"**. This project is **not** affiliated with, endorsed by, or maintained by Muse Group or the official MuseScore development team.
+
+## About This Fork
+
+* **Coded with AI:** The Real-time MIDI Recording feature and its UI additions in this fork were designed and coded using AI tools.
+* **Purpose:** This build adds **Real-time MIDI Recording** (live performance recording to the score's metronome with automatic quantization, two-staff hand split point, eighth/quarter-note triplets, polyphonic voices, and audio latency compensation)—a feature that is currently unavailable in official MuseScore 4.7 and is not on the active roadmap.
+* **Respect for Official MuseScore:** This project is in no way intended to replace or compete with the official **MuseScore Studio**, which the author deeply admires and uses daily, with great appreciation for the hard work of the MuseScore developers.
+* **Hobbyist Project:** Created purely as a personal hobby project to meet the author's own musical workflow needs. If other musicians find it useful, that will be a great joy.
+* **No Warranty & No Maintenance Commitment:** This software is provided **"AS IS"**, without warranty of any kind. There is no guarantee that the application or the Real-time MIDI Recording feature will work without bugs in every setup, and the author makes no commitment to provide ongoing updates, bug fixes, or support.
+
+## Quick Start: Real-time MIDI Recording
+
+1. Connect your MIDI keyboard and select it in **Edit → Preferences → I/O** (macOS: **MuseScore → Preferences → I/O**).
+2. Place the cursor on the starting measure/beat and press **`Shift + R`** (or click the **Record** button on the playback toolbar) to start the metronome and begin playing.
+3. Press **`Shift + R`** again to stop recording, choose your quantization grid, split point, triplet option, and latency compensation, and click **Apply & Write Notes**.
+
+> **macOS Users:** Because these test builds are not notarized with an Apple Developer certificate, on first launch **Right-click (or Control-click) the app → Open** to bypass Gatekeeper.
+
+## License
+
+This fork remains licensed under the **GNU General Public License v3.0 (GPL-3.0)**, identical to the upstream MuseScore Studio project. See [LICENSE.txt](LICENSE.txt) for details.
+
 # ![MuseScore Studio](share/icons/musescore_logo_full.png)
 
 Music notation and composition software
