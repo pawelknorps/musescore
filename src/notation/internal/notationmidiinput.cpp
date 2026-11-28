@@ -783,12 +783,20 @@ void NotationMidiInput::stopRecording()
             s_lastLatencyMs = autoLatencyMs;
             s_lastBufSize = bufSize;
         }
+        staff_idx_t recStaffCheck = m_recordingStaffIdx;
+        if (recStaffCheck == muse::nidx || recStaffCheck >= sc->nstaves()) {
+            recStaffCheck = 0;
+        }
+        Staff* recStaffObj = sc->staff(recStaffCheck);
+        Part* recPart = recStaffObj ? recStaffObj->part() : nullptr;
+        const bool isPartMultiStaff = (recPart && recPart->nstaves() >= 2);
+
         static int s_lastSplitIndex = 4; // C4 (60)
         int gridTicks = 120;
         bool allowTriplets = false;
         int latencyMs = s_lastLatencyMs;
         int splitPitch = 60;
-        const bool showSplitOption = (sc && sc->nstaves() >= 2);
+        const bool showSplitOption = isPartMultiStaff;
         {
             const bool isPl = (QLocale::system().language() == QLocale::Polish);
             QDialog dlg;
@@ -865,11 +873,11 @@ void NotationMidiInput::stopRecording()
             staffIdx = 0;
         }
 
-        bool isGrandStaff = (sc && sc->nstaves() >= 2);
+        const bool isGrandStaff = isPartMultiStaff;
 
-        if (isGrandStaff) {
-            staff_idx_t upperStaffIdx = 0;
-            staff_idx_t lowerStaffIdx = 1;
+        if (isGrandStaff && recPart) {
+            staff_idx_t upperStaffIdx = engraving::track2staff(recPart->startTrack());
+            staff_idx_t lowerStaffIdx = upperStaffIdx + 1;
             std::vector<mu::engraving::RecordedNote> upperNotes;
             std::vector<mu::engraving::RecordedNote> lowerNotes;
 
