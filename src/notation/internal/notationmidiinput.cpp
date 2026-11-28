@@ -430,13 +430,29 @@ Note* NotationMidiInput::makePreviewNote(const muse::midi::Event& e)
     }
 
     mu::engraving::Score* score = this->score();
+    if (!score || score->nstaves() == 0) {
+        return nullptr;
+    }
+
     const mu::engraving::InputState& inputState = score->inputState();
-    Segment* seg = inputState.lastSegment();
+    Segment* seg = nullptr;
+    if (m_recordState != RecordingModeState::Inactive) {
+        Measure* recMeasure = score->tick2measure(Fraction::fromTicks(std::max(0, m_recordingStartTick)));
+        if (recMeasure) {
+            seg = recMeasure->first(SegmentType::ChordRest);
+        }
+    }
+    if (!seg) {
+        seg = inputState.lastSegment();
+    }
     if (!seg && score->selection().activeSegment()) {
         seg = score->selection().activeSegment();
     }
     if (!seg) {
         seg = score->firstSegment(SegmentType::ChordRest);
+    }
+    if (!seg) {
+        seg = score->firstSegment(SegmentType::All);
     }
     if (!seg) {
         seg = score->dummy()->segment();
@@ -446,8 +462,12 @@ Note* NotationMidiInput::makePreviewNote(const muse::midi::Event& e)
     chord->setParent(seg);
 
     const ChordRest* cr = inputState.cr();
-    const mu::engraving::staff_idx_t staffIdx = (m_recordState != RecordingModeState::Inactive) ? m_recordingStaffIdx : (cr ? engraving::track2staff(cr->track()) : 0);
+    mu::engraving::staff_idx_t staffIdx = (m_recordState != RecordingModeState::Inactive) ? m_recordingStaffIdx : (cr ? engraving::track2staff(cr->track()) : 0);
+    if (staffIdx == muse::nidx || staffIdx >= score->nstaves()) {
+        staffIdx = 0;
+    }
 
+    chord->setStaffIdx(staffIdx);
     chord->setTrack(staffIdx * VOICES);
     Note* note = engraving::Factory::createNote(chord);
     note->setParent(chord);
