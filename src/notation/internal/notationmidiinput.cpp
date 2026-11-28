@@ -234,7 +234,11 @@ void NotationMidiInput::doProcessEvents()
         Note* note = isNoteInput ? addNoteToScore(event) : makePreviewNote(event);
         if (note) {
             if (useDurationAndVelocity) {
-                note->setUserVelocity(event.velocity7());
+                int previewVel = event.velocity7();
+                if (isRecordingNow) {
+                    previewVel = std::max(96, std::min(127, static_cast<int>(std::round(previewVel * 1.25))));
+                }
+                note->setUserVelocity(previewVel);
                 m_playingNotes[note->pitch()] = { isSoundPreview, note };
             }
             notesOn.push_back(note);
