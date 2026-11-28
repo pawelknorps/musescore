@@ -199,7 +199,8 @@ public:
         }
 
         // Empty sequence means to continue the previous sequence
-        result.emplace(m_playbackPosition, EventSequence());
+        const msecs_t startPlaybackPosition = m_playbackPosition;
+        result.emplace(startPlaybackPosition, EventSequence());
         m_playbackPosition += nextMsecs;
 
         if (m_currentMainSequenceIt != m_mainStreamEvents.cend()) {
@@ -210,7 +211,7 @@ public:
             m_offstreamPosition += nextMsecs;
             EventSequenceMap offResult;
             handleOffStream(offResult);
-            EventSequence& currentSeq = result[m_playbackPosition];
+            EventSequence& currentSeq = result[startPlaybackPosition];
             for (auto& pair : offResult) {
                 for (auto& ev : pair.second) {
                     if constexpr (std::is_same_v<decltype(ev), std::variant<muse::midi::Event>&>) {
