@@ -532,6 +532,7 @@ void MuseSamplerSequencer::addAuditionNoteEvent(const mpe::NoteEvent& noteEvent)
         } else {
             msEvent._dynamics = dynamicLevelRatio(noteEvent.expressionCtx().nominalDynamicLevel);
         }
+        msEvent._dynamics = std::max(0.90, static_cast<double>(msEvent._dynamics));
 
         msEvent._active_presets = m_auditionParamsCache.presets.empty() ? m_defaultPresetCode.c_str()
                                   : m_auditionParamsCache.presets.c_str();
