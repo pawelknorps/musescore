@@ -352,6 +352,25 @@ std::vector<QuantizedChord> MidiRecorder::analyzeAndQuantize(
                 curr.durationTicks = newDur;
             }
         }
+
+        // 3b. Clean engraving rules before rests / phrase endings:
+        // - Never write dotted-eighth (360) + 16th rest on a beat when no 16th note follows -> round to quarter (480)
+        // - Never tie a stray trailing 16th (+120) onto a half/dotted-half note (>= 960) followed by a rest -> trim to beat
+        for (size_t k = 0; k < indices.size(); ++k) {
+            QuantizedChord& curr = groupedChords[indices[k]];
+            bool hasNext = (k + 1 < indices.size());
+            int nextStart = hasNext ? groupedChords[indices[k + 1]].startTick : -1;
+
+            if (curr.durationTicks == 360 && (curr.startTick % 480 == 0)) {
+                if (!hasNext || nextStart >= curr.startTick + 480) {
+                    curr.durationTicks = 480;
+                }
+            } else if (curr.durationTicks >= 960 && (curr.durationTicks % 480 == 120)) {
+                if (!hasNext || nextStart >= curr.endTick() + 120) {
+                    curr.durationTicks -= 120;
+                }
+            }
+        }
     }
 
     return groupedChords;
