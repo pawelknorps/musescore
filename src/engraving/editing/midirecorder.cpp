@@ -365,7 +365,7 @@ std::vector<QuantizedChord> MidiRecorder::analyzeAndQuantize(
                 if (!hasNext || nextStart >= curr.startTick + 480) {
                     curr.durationTicks = 480;
                 }
-            } else if (curr.durationTicks >= 960 && (curr.durationTicks % 480 == 120)) {
+            } else if (curr.durationTicks >= 600 && (curr.durationTicks % 480 == 120)) {
                 if (!hasNext || nextStart >= curr.endTick() + 120) {
                     curr.durationTicks -= 120;
                 }
