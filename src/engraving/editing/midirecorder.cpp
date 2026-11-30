@@ -196,7 +196,23 @@ std::vector<QuantizedChord> MidiRecorder::analyzeAndQuantize(
             }
         }
 
-        if (!hasInnerMovingVoice) {
+        // Jesli w biezacym takcie prowadzone byly juz 2 glosy polifoniczne (np. melodia + glos wewnetrzny),
+        // rozdzielamy dwudzwiek na kontynuacje obu glosow zamiast sklejac go w jeden akord
+        int mTicksCheck = (measureTicks > 0) ? measureTicks : 1920;
+        int curBarStart = (onset / mTicksCheck) * mTicksCheck;
+        bool barAlreadyPolyphonic = false;
+        int activeBeforeOnset = 0;
+        for (const auto& prevCh : groupedChords) {
+            if (prevCh.startTick >= curBarStart && prevCh.startTick < onset && prevCh.endTick() > curBarStart + 120) {
+                activeBeforeOnset++;
+            }
+        }
+        if (activeBeforeOnset >= 3 && (endIdx - idx) == 2
+            && std::abs(qNotes[idx + 1].pitch - qNotes[idx].pitch) >= 5) {
+            barAlreadyPolyphonic = true;
+        }
+
+        if (!hasInnerMovingVoice && !barAlreadyPolyphonic) {
             QuantizedChord ch;
             ch.startTick = onset;
             ch.durationTicks = maxDurAtOnset;
@@ -273,20 +289,38 @@ std::vector<QuantizedChord> MidiRecorder::analyzeAndQuantize(
     }
 
     int voiceEndTick[VOICES] = { 0, 0, 0, 0 };
+    int voiceLastPitch[VOICES] = { -1, -1, -1, -1 };
+    int voiceLastBar[VOICES] = { -1, -1, -1, -1 };
 
     for (auto& ch : groupedChords) {
+        int chPitch = ch.pitches.empty() ? 60 : ch.pitches.back();
+        int chBar = ch.startTick / mTicks;
         int bestVoice = -1;
-    
-    for (int v = 0; v < static_cast<int>(VOICES); ++v) {
+        int bestScore = 1000000;
+
+        for (int v = 0; v < static_cast<int>(VOICES); ++v) {
             if (voiceEndTick[v] <= ch.startTick) {
-                bestVoice = v;
-                break;
+                // Preferujemy glos aktywny w tym samym takcie o najblizszej wysokosci dzwieku
+                // (chroni przed przerzucaniem szesnastek dolnego glosu do gornego przy powtarzanych nutach!)
+                if (voiceLastBar[v] == chBar && voiceLastPitch[v] >= 0) {
+                    int pitchDist = std::abs(voiceLastPitch[v] - chPitch);
+                    int gapTicks = ch.startTick - voiceEndTick[v];
+                    int score = pitchDist * 10 + (gapTicks / 60);
+                    if (score < bestScore) {
+                        bestScore = score;
+                        bestVoice = v;
+                    }
+                } else if (bestVoice == -1) {
+                    bestVoice = v;
+                }
             }
         }
 
         if (bestVoice != -1) {
             ch.voice = bestVoice;
             voiceEndTick[bestVoice] = ch.endTick();
+            voiceLastPitch[bestVoice] = chPitch;
+            voiceLastBar[bestVoice] = chBar;
         } else {
             // All voices busy at ch.startTick; fallback to voice that frees up earliest
             int earliestVoice = 0;
@@ -297,6 +331,8 @@ std::vector<QuantizedChord> MidiRecorder::analyzeAndQuantize(
             }
             ch.voice = earliestVoice;
             voiceEndTick[earliestVoice] = ch.endTick();
+            voiceLastPitch[earliestVoice] = chPitch;
+            voiceLastBar[earliestVoice] = chBar;
         }
     }
 
