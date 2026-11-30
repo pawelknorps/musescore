@@ -397,7 +397,12 @@ std::vector<QuantizedChord> MidiRecorder::analyzeAndQuantize(
             bool hasNext = (k + 1 < indices.size());
             int nextStart = hasNext ? groupedChords[indices[k + 1]].startTick : -1;
 
-            if (curr.durationTicks == 360 && (curr.startTick % 480 == 0)) {
+            int barStartForCurr = (curr.startTick / mTicks) * mTicks;
+            if ((curr.startTick == barStartForCurr) && (curr.durationTicks == mTicks - 120)) {
+                if (!hasNext || nextStart >= barStartForCurr + mTicks) {
+                    curr.durationTicks = mTicks;
+                }
+            } else if (curr.durationTicks == 360 && (curr.startTick % 480 == 0)) {
                 if (!hasNext || nextStart >= curr.startTick + 480) {
                     curr.durationTicks = 480;
                 }
@@ -748,8 +753,8 @@ void MidiRecorder::writeToScore(
             currentTick = ch.startTick + safeDuration;
         }
 
-        // Domykamy koncowke ostatniego taktu w glosie 0 do pelnego metrum (np. gdy ostatnia nuta konczy sie przed koncem taktu)
-        if (v == 0 && !voiceChords[v].empty()) {
+        // Domykamy koncowke ostatniego taktu w kazdym aktywnym glosie do pelnego metrum
+        if (!voiceChords[v].empty()) {
             Measure* lastVoiceM = score->tick2measure(Fraction::fromTicks(std::max(recordingStartTick, currentTick - 1)));
             if (lastVoiceM && currentTick < lastVoiceM->endTick().ticks()) {
                 fillGapWithRests(track, currentTick, lastVoiceM->endTick().ticks());
