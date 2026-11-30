@@ -795,7 +795,7 @@ void NotationMidiInput::stopRecording()
         Part* recPart = recStaffObj ? recStaffObj->part() : nullptr;
         const bool isPartMultiStaff = (recPart && recPart->nstaves() >= 2);
 
-        static int s_lastSplitIndex = 4; // C4 (60)
+        static int s_lastSplitIndex = 5; // C4 (60)
         int gridTicks = 120;
         bool allowTriplets = false;
         int latencyMs = s_lastLatencyMs;
@@ -838,6 +838,7 @@ void NotationMidiInput::stopRecording()
                 QHBoxLayout* splitRow = new QHBoxLayout();
                 splitRow->addWidget(new QLabel(isPl ? QString::fromUtf8("Punkt podziału rąk (Split):") : QString::fromUtf8("Hand split point:"), &dlg));
                 splitCombo = new QComboBox(&dlg);
+                splitCombo->addItem(isPl ? QString::fromUtf8("Brak podziału (tylko aktywna pięciolinia)") : QString::fromUtf8("No split (active staff only)"), -1);
                 splitCombo->addItem(isPl ? QString::fromUtf8("F3 (poniżej F3 -> lewa ręka)") : QString::fromUtf8("F3 (below F3 -> left hand)"), 53);
                 splitCombo->addItem(isPl ? QString::fromUtf8("G3 (poniżej G3 -> lewa ręka)") : QString::fromUtf8("G3 (below G3 -> left hand)"), 55);
                 splitCombo->addItem(isPl ? QString::fromUtf8("A3 (poniżej A3 -> lewa ręka)") : QString::fromUtf8("A3 (below A3 -> left hand)"), 57);
@@ -879,7 +880,7 @@ void NotationMidiInput::stopRecording()
 
         const bool isGrandStaff = isPartMultiStaff;
 
-        if (isGrandStaff && recPart) {
+        if (isGrandStaff && recPart && splitPitch >= 0) {
             staff_idx_t upperStaffIdx = engraving::track2staff(recPart->startTrack());
             staff_idx_t lowerStaffIdx = upperStaffIdx + 1;
             std::vector<mu::engraving::RecordedNote> upperNotes;

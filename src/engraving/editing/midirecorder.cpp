@@ -445,6 +445,14 @@ void MidiRecorder::writeToScore(
                 if (step <= 0) {
                     step = rem;
                 }
+                for (Segment* s = curM->first(SegmentType::ChordRest); s; s = s->next(SegmentType::ChordRest)) {
+                    int sTick = s->tick().ticks();
+                    if (sTick >= pos && sTick < pos + step) {
+                        if (EngravingItem* oldEl = s->element(trk); oldEl && oldEl->isRest()) {
+                            s->removeElement(trk);
+                        }
+                    }
+                }
                 Segment* restSeg = curM->getSegment(SegmentType::ChordRest, Fraction::fromTicks(pos));
                 if (restSeg) {
                     if (restSeg->element(trk)) {
@@ -631,6 +639,16 @@ void MidiRecorder::writeToScore(
                 continue;
             }
 
+            if (noteM) {
+                for (Segment* s = noteM->first(SegmentType::ChordRest); s; s = s->next(SegmentType::ChordRest)) {
+                    int sTick = s->tick().ticks();
+                    if (sTick >= ch.startTick && sTick < ch.startTick + safeDuration) {
+                        if (EngravingItem* oldEl = s->element(track); oldEl && oldEl->isRest()) {
+                            s->removeElement(track);
+                        }
+                    }
+                }
+            }
             NoteVal nv0 = score->noteVal(ch.pitches[0], staffIdx, true);
             score->setNoteRest(seg, track, nv0, Fraction::fromTicks(safeDuration), DirectionV::AUTO);
 
