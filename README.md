@@ -15,8 +15,10 @@
 1. Connect your MIDI keyboard and select it in **Edit → Preferences → I/O** (macOS: **MuseScore → Preferences → I/O**).
 2. Place the cursor on the starting measure/beat and press **`Shift + R`** (or click the **Record** button on the playback toolbar). The metronome will play a **1-measure count-in** before recording begins.
 3. Press **`Shift + R`** again or hit **`Space`** to stop recording, choose your quantization grid, split point, triplet option, and latency compensation, and click **Apply & Write Notes**.
+> **Low-Latency Audio Tip:** If you use an external USB/FireWire audio interface and notice sluggish response while playing along with the metronome, lower the **Buffer size** to **256** (or **128**) samples in **Edit → Preferences → I/O** as well as in your audio driver/server settings (e.g., ASIO, CoreAudio, or PipeWire), and adjust the **Audio latency compensation [ms]** value in the quantization dialog if needed.
 
 
+## Instalation Tip
 > **macOS Users:** Because these test builds are not notarized with an Apple Developer certificate, on first launch **Right-click (or Control-click) the app → Open** to bypass Gatekeeper.
 
 ## License
