@@ -427,6 +427,49 @@ std::vector<QuantizedChord> MidiRecorder::analyzeAndQuantize(
         }
     }
 
+    // 2c-bis. Fix voice crossing where a high melody note (e.g., C5 in m.74/82)
+    // fell into Voice 1 while Voice 0 was slightly held over (Bb4), causing Bb4 to become
+    // a quarter note and G4 half-note to lose its tied eighth note.
+    for (int barStart = 0; barStart <= maxTick; barStart += barTicks) {
+        int barEnd = barStart + barTicks;
+        for (size_t i = 0; i < groupedChords.size(); ++i) {
+            QuantizedChord& v1Note = groupedChords[i];
+            if (v1Note.voice != 1 || v1Note.startTick < barStart || v1Note.startTick >= barEnd) continue;
+            if (v1Note.pitches.size() != 1) continue;
+            int p1 = v1Note.pitches[0];
+
+            // Check if Voice 0 has an overlapping note with LOWER pitch (voice crossing)
+            for (size_t j = 0; j < groupedChords.size(); ++j) {
+                if (i == j) continue;
+                QuantizedChord& v0Note = groupedChords[j];
+                if (v0Note.voice != 0 || v0Note.pitches.size() != 1) continue;
+                int p0 = v0Note.pitches[0];
+
+                if (v0Note.startTick < v1Note.startTick && v0Note.endTick() > v1Note.startTick && p1 > p0) {
+                    // Trim the held Voice 0 note (Bb4 -> eighth) and move the higher note (C5) to Voice 0
+                    v0Note.durationTicks = v1Note.startTick - v0Note.startTick;
+                    v1Note.voice = 0;
+
+                    // Extend the preceding Voice 1 note (G4 half -> tied eighth) up to the next Voice 1 note
+                    int bestPrevV1 = -1;
+                    for (size_t k = 0; k < groupedChords.size(); ++k) {
+                        if (k == i) continue;
+                        if (groupedChords[k].voice == 1 && groupedChords[k].endTick() <= v1Note.startTick
+                            && groupedChords[k].startTick >= barStart) {
+                            if (bestPrevV1 == -1 || groupedChords[k].startTick > groupedChords[bestPrevV1].startTick) {
+                                bestPrevV1 = static_cast<int>(k);
+                            }
+                        }
+                    }
+                    if (bestPrevV1 != -1) {
+                        groupedChords[bestPrevV1].durationTicks = v1Note.endTick() - groupedChords[bestPrevV1].startTick;
+                    }
+                    break;
+                }
+            }
+        }
+    }
+
     // 2d. Strict per-voice non-overlap enforcement:
     // Within a single voice, no note may ever overlap the start of the next note in that voice.
     for (int v = 0; v < static_cast<int>(VOICES); ++v) {
