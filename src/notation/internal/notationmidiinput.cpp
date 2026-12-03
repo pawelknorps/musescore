@@ -693,7 +693,11 @@ void NotationMidiInput::armRecording()
         Measure* m = sc->tick2measure(Fraction::fromTicks(std::max(0, startTick)));
         if (m) {
             startTick = m->tick().ticks();
-            playbackController()->seekBeat(m->no(), 0, false);
+            int globalMeasureIdx = 0;
+            for (Measure* curM = sc->firstMeasure(); curM && curM != m; curM = curM->nextMeasure()) {
+                ++globalMeasureIdx;
+            }
+            playbackController()->seekBeat(globalMeasureIdx, 0, false);
         }
         if (m_notationInteraction) {
             m_notationInteraction->clearSelection();
