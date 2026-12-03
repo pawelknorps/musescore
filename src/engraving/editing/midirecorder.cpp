@@ -765,6 +765,11 @@ void MidiRecorder::writeToScore(
             }
             bool isTripletBeat = hasTripletOffset && (endGroup > idx);
 
+            if (!isTripletBeat && ch.startTick > currentTick) {
+                fillGapWithRests(track, currentTick, ch.startTick);
+                currentTick = ch.startTick;
+            }
+
             if (isTripletBeat && beatStart >= currentTick) {
                 if (beatStart > currentTick) {
                     fillGapWithRests(track, currentTick, beatStart);
