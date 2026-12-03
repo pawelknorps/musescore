@@ -21,6 +21,10 @@ In the quantization dialog, you can choose between four **Voice mode** options:
 - **Chords only (1 voice per staff):** Writes all recorded notes on each staff as block chords into its main voice without splitting into a second voice (works great together with Hand split point for two-hand piano chords).
 - **Overdub into Voice 2 / Voice 3 (keep existing voices):** Allows multi-pass polyphonic recording (e.g., Bach suites or fugues). Record Voice 1 first, rewind the cursor, and record Voice 2 (and Voice 3) on top while listening to the previously recorded voices in playback. Selecting Overdub automatically sets **Hand split point** to the active staff only to keep voices clean.
 
+**Windows Notes (Antivirus & MuseSounds):**
+- **Antivirus / SmartScreen Warning:** Because this is an unofficial community build without a commercial code-signing certificate, Windows SmartScreen or third-party antivirus software (such as Avast/AVG) may flag `MuseScore4.exe` as an unknown file. You can safely restore it and add an exception for the extracted folder.
+- **MuseSounds Notice:** Official **MuseSounds** libraries require an officially signed Muse Group binary and will show *"MuseSounds could not be loaded"* on custom forks. Simply dismiss the dialog — built-in **MS Basic** SoundFonts and **VST3** instruments work out of the box.
+
 **Low-Latency Audio Tip:** If you use an external USB/FireWire audio interface and notice sluggish response while playing along with the metronome, lower the **Buffer size** to **256** (or **128**) samples in **Edit → Preferences → I/O** as well as in your audio driver/server settings (e.g., ASIO, CoreAudio, or PipeWire), and adjust the **Audio latency compensation [ms]** value in the quantization dialog if needed.
 
 
