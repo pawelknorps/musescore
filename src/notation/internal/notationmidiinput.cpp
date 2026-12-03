@@ -828,8 +828,12 @@ void NotationMidiInput::stopRecording()
                 .arg(startMeasure ? startMeasure->timesig().numerator() : 4)
                 .arg(startMeasure ? startMeasure->timesig().denominator() : 4), &dlg));
             QHBoxLayout* row = new QHBoxLayout();
-            row->addWidget(new QLabel(isPl ? QString::fromUtf8("Najmniejsza wartość:") : QString::fromUtf8("Smallest note value:"), &dlg));
+            QString gridTitle = isPl ? QString::fromUtf8("Najmniejsza wartość:") : QString::fromUtf8("Smallest note value:");
+            QLabel* gridLbl = new QLabel(gridTitle, &dlg);
+            row->addWidget(gridLbl);
             QComboBox* combo = new QComboBox(&dlg);
+            combo->setAccessibleName(gridTitle);
+            gridLbl->setBuddy(combo);
             combo->addItem(isPl ? QString::fromUtf8("Ćwierćnuta (1/4)") : QString::fromUtf8("Quarter note (1/4)"), 480);
             combo->addItem(isPl ? QString::fromUtf8("Ósemka (1/8)") : QString::fromUtf8("Eighth note (1/8)"), 240);
             combo->addItem(isPl ? QString::fromUtf8("Szesnastka (1/16)") : QString::fromUtf8("Sixteenth note (1/16)"), 120);
@@ -844,8 +848,11 @@ void NotationMidiInput::stopRecording()
             QString latTitle = (bufSize > 0 && smpRate > 0)
                 ? (isPl ? QString::fromUtf8("Kompensacja latencji (bufor %1 @ %2 Hz) [ms]:") : QString::fromUtf8("Audio latency compensation (buffer %1 @ %2 Hz) [ms]:")).arg(bufSize).arg(smpRate)
                 : (isPl ? QString::fromUtf8("Kompensacja latencji audio [ms]:") : QString::fromUtf8("Audio latency compensation [ms]:"));
-            latRow->addWidget(new QLabel(latTitle, &dlg));
+            QLabel* latLbl = new QLabel(latTitle, &dlg);
+            latRow->addWidget(latLbl);
             QSpinBox* latSpin = new QSpinBox(&dlg);
+            latSpin->setAccessibleName(latTitle);
+            latLbl->setBuddy(latSpin);
             latSpin->setRange(0, 200);
             latSpin->setValue(s_lastLatencyMs);
             latRow->addWidget(latSpin);
@@ -853,8 +860,12 @@ void NotationMidiInput::stopRecording()
             QComboBox* splitCombo = nullptr;
             if (showSplitOption) {
                 QHBoxLayout* splitRow = new QHBoxLayout();
-                splitRow->addWidget(new QLabel(isPl ? QString::fromUtf8("Punkt podziału rąk (Split):") : QString::fromUtf8("Hand split point:"), &dlg));
+                QString splitTitle = isPl ? QString::fromUtf8("Punkt podziału rąk (Split):") : QString::fromUtf8("Hand split point:");
+                QLabel* splitLbl = new QLabel(splitTitle, &dlg);
+                splitRow->addWidget(splitLbl);
                 splitCombo = new QComboBox(&dlg);
+                splitCombo->setAccessibleName(splitTitle);
+                splitLbl->setBuddy(splitCombo);
                 splitCombo->addItem(isPl ? QString::fromUtf8("Brak podziału (tylko aktywna pięciolinia)") : QString::fromUtf8("No split (active staff only)"), -1);
                 splitCombo->addItem(isPl ? QString::fromUtf8("F3 (poniżej F3 -> lewa ręka)") : QString::fromUtf8("F3 (below F3 -> left hand)"), 53);
                 splitCombo->addItem(isPl ? QString::fromUtf8("G3 (poniżej G3 -> lewa ręka)") : QString::fromUtf8("G3 (below G3 -> left hand)"), 55);
@@ -868,8 +879,12 @@ void NotationMidiInput::stopRecording()
                 lay->addLayout(splitRow);
             }
             QHBoxLayout* voiceRow = new QHBoxLayout();
-            voiceRow->addWidget(new QLabel(isPl ? QString::fromUtf8("Tryb głosów:") : QString::fromUtf8("Voice mode:"), &dlg));
+            QString voiceTitle = isPl ? QString::fromUtf8("Tryb głosów:") : QString::fromUtf8("Voice mode:");
+            QLabel* voiceLbl = new QLabel(voiceTitle, &dlg);
+            voiceRow->addWidget(voiceLbl);
             QComboBox* voiceCombo = new QComboBox(&dlg);
+            voiceCombo->setAccessibleName(voiceTitle);
+            voiceLbl->setBuddy(voiceCombo);
             voiceCombo->addItem(isPl ? QString::fromUtf8("Automatyczny podział (2 głosy)") : QString::fromUtf8("Auto polyphony (2 voices)"), 0);
             voiceCombo->addItem(isPl ? QString::fromUtf8("Jeden głos — tylko akordy (Głos 1)") : QString::fromUtf8("Single voice — chords only (Voice 1)"), 1);
             voiceCombo->addItem(isPl ? QString::fromUtf8("Dograj do Głosu 2 (zachowaj Głos 1)") : QString::fromUtf8("Overdub into Voice 2 (keep Voice 1)"), 2);
