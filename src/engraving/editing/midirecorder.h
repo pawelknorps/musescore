@@ -52,6 +52,13 @@ struct QuantizedChord {
     int endTick() const { return startTick + durationTicks; }
 };
 
+enum class VoiceSeparationMode {
+    AutoPolyphony = 0,
+    SingleVoice = 1,
+    OverdubVoice2 = 2,
+    OverdubVoice3 = 3
+};
+
 class MidiRecorder
 {
 public:
@@ -59,7 +66,8 @@ public:
         const std::vector<RecordedNote>& rawNotes,
         int gridTicks,
         int measureTicks = 1920,
-        bool allowTriplets = false);
+        bool allowTriplets = false,
+        VoiceSeparationMode voiceMode = VoiceSeparationMode::AutoPolyphony);
 
     static void writeToScore(
         Score* score,

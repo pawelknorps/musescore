@@ -796,10 +796,12 @@ void NotationMidiInput::stopRecording()
         const bool isPartMultiStaff = (recPart && recPart->nstaves() >= 2);
 
         static int s_lastSplitIndex = 5; // C4 (60)
+        static int s_lastVoiceModeIndex = 0;
         int gridTicks = 120;
         bool allowTriplets = false;
         int latencyMs = s_lastLatencyMs;
         int splitPitch = 60;
+        mu::engraving::VoiceSeparationMode voiceMode = mu::engraving::VoiceSeparationMode::AutoPolyphony;
         const bool showSplitOption = isPartMultiStaff;
         {
             const bool isPl = (QLocale::system().language() == QLocale::Polish);
@@ -850,6 +852,28 @@ void NotationMidiInput::stopRecording()
                 splitRow->addWidget(splitCombo);
                 lay->addLayout(splitRow);
             }
+            QHBoxLayout* voiceRow = new QHBoxLayout();
+            voiceRow->addWidget(new QLabel(isPl ? QString::fromUtf8("Tryb głosów:") : QString::fromUtf8("Voice mode:"), &dlg));
+            QComboBox* voiceCombo = new QComboBox(&dlg);
+            voiceCombo->addItem(isPl ? QString::fromUtf8("Automatyczny podział (2 głosy)") : QString::fromUtf8("Auto polyphony (2 voices)"), 0);
+            voiceCombo->addItem(isPl ? QString::fromUtf8("Jeden głos — tylko akordy (Głos 1)") : QString::fromUtf8("Single voice — chords only (Voice 1)"), 1);
+            voiceCombo->addItem(isPl ? QString::fromUtf8("Dograj do Głosu 2 (zachowaj Głos 1)") : QString::fromUtf8("Overdub into Voice 2 (keep Voice 1)"), 2);
+            voiceCombo->addItem(isPl ? QString::fromUtf8("Dograj do Głosu 3 (zachowaj Głos 1–2)") : QString::fromUtf8("Overdub into Voice 3 (keep Voices 1–2)"), 3);
+            voiceCombo->setCurrentIndex(s_lastVoiceModeIndex);
+            if (splitCombo && voiceCombo->currentData().toInt() >= 2) {
+                splitCombo->setCurrentIndex(0); // No split (active staff only)
+            }
+            QObject::connect(voiceCombo, &QComboBox::currentIndexChanged, &dlg, [voiceCombo, splitCombo](int) {
+                if (!splitCombo) return;
+                if (voiceCombo->currentData().toInt() >= 2) {
+                    splitCombo->setCurrentIndex(0);
+                } else if (s_lastSplitIndex > 0 && splitCombo->currentIndex() == 0) {
+                    splitCombo->setCurrentIndex(s_lastSplitIndex);
+                }
+            });
+            voiceRow->addWidget(voiceCombo);
+            lay->addLayout(voiceRow);
+
             QPushButton* ok = new QPushButton(isPl ? QString::fromUtf8("Zastosuj i zapisz nuty") : QString::fromUtf8("Apply & Write Notes"), &dlg);
             ok->setDefault(true);
             QObject::connect(ok, &QPushButton::clicked, &dlg, &QDialog::accept);
@@ -861,9 +885,16 @@ void NotationMidiInput::stopRecording()
             gridTicks = combo->currentData().toInt();
             allowTriplets = s_lastTriplets;
             latencyMs = s_lastLatencyMs;
+            s_lastVoiceModeIndex = voiceCombo->currentIndex();
+            voiceMode = static_cast<mu::engraving::VoiceSeparationMode>(voiceCombo->currentData().toInt());
             if (splitCombo) {
-                s_lastSplitIndex = splitCombo->currentIndex();
-                splitPitch = splitCombo->currentData().toInt();
+                if (voiceMode == mu::engraving::VoiceSeparationMode::OverdubVoice2
+                    || voiceMode == mu::engraving::VoiceSeparationMode::OverdubVoice3) {
+                    splitPitch = -1;
+                } else {
+                    s_lastSplitIndex = splitCombo->currentIndex();
+                    splitPitch = splitCombo->currentData().toInt();
+                }
             }
         }
 
@@ -896,16 +927,16 @@ void NotationMidiInput::stopRecording()
             }
 
             if (!upperNotes.empty()) {
-                auto upperChords = mu::engraving::MidiRecorder::analyzeAndQuantize(upperNotes, gridTicks, measureTicks, allowTriplets);
+                auto upperChords = mu::engraving::MidiRecorder::analyzeAndQuantize(upperNotes, gridTicks, measureTicks, allowTriplets, voiceMode);
                 mu::engraving::MidiRecorder::writeToScore(sc, upperStaffIdx, m_recordingStartTick, upperChords);
             }
             if (!lowerNotes.empty()) {
-                auto lowerChords = mu::engraving::MidiRecorder::analyzeAndQuantize(lowerNotes, gridTicks, measureTicks, allowTriplets);
+                auto lowerChords = mu::engraving::MidiRecorder::analyzeAndQuantize(lowerNotes, gridTicks, measureTicks, allowTriplets, voiceMode);
                 mu::engraving::MidiRecorder::writeToScore(sc, lowerStaffIdx, m_recordingStartTick, lowerChords);
             }
         } else {
             std::vector<mu::engraving::QuantizedChord> chords =
-                mu::engraving::MidiRecorder::analyzeAndQuantize(compensatedNotes, gridTicks, measureTicks, allowTriplets);
+                mu::engraving::MidiRecorder::analyzeAndQuantize(compensatedNotes, gridTicks, measureTicks, allowTriplets, voiceMode);
             mu::engraving::MidiRecorder::writeToScore(sc, staffIdx, m_recordingStartTick, chords);
         }
         size_t measuresBefore = sc->nmeasures();

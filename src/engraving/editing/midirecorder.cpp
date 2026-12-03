@@ -43,7 +43,8 @@ std::vector<QuantizedChord> MidiRecorder::analyzeAndQuantize(
     const std::vector<RecordedNote>& rawNotes,
     int gridTicks,
     int measureTicks,
-    bool allowTriplets)
+    bool allowTriplets,
+    VoiceSeparationMode voiceMode)
 {
     std::vector<QuantizedChord> result;
     if (rawNotes.empty() || gridTicks <= 0) {
@@ -539,6 +540,45 @@ std::vector<QuantizedChord> MidiRecorder::analyzeAndQuantize(
                 }
             }
         }
+    }
+
+    // Apply explicit user VoiceSeparationMode override if not AutoPolyphony
+    if (voiceMode != VoiceSeparationMode::AutoPolyphony) {
+        int targetVoice = 0;
+        if (voiceMode == VoiceSeparationMode::OverdubVoice2) targetVoice = 1;
+        else if (voiceMode == VoiceSeparationMode::OverdubVoice3) targetVoice = 2;
+
+        // Re-cluster notes by startTick into clean single-voice chords
+        std::vector<QuantizedChord> flatChords;
+        std::sort(groupedChords.begin(), groupedChords.end(), [](const QuantizedChord& a, const QuantizedChord& b) {
+            return a.startTick < b.startTick;
+        });
+        for (const auto& ch : groupedChords) {
+            if (!flatChords.empty() && flatChords.back().startTick == ch.startTick) {
+                for (int p : ch.pitches) {
+                    if (std::find(flatChords.back().pitches.begin(), flatChords.back().pitches.end(), p)
+                        == flatChords.back().pitches.end()) {
+                        flatChords.back().pitches.push_back(p);
+                    }
+                }
+                flatChords.back().durationTicks = std::max(flatChords.back().durationTicks, ch.durationTicks);
+            } else {
+                QuantizedChord single = ch;
+                single.voice = targetVoice;
+                flatChords.push_back(single);
+            }
+        }
+        // Strictly trim overlaps in targetVoice so consecutive chords never collide
+        for (size_t k = 0; k + 1 < flatChords.size(); ++k) {
+            if (flatChords[k].endTick() > flatChords[k + 1].startTick) {
+                flatChords[k].durationTicks = std::max(gridTicks, flatChords[k + 1].startTick - flatChords[k].startTick);
+            }
+        }
+        for (auto& ch : flatChords) {
+            std::sort(ch.pitches.begin(), ch.pitches.end());
+            ch.voice = targetVoice;
+        }
+        return flatChords;
     }
 
     return groupedChords;
