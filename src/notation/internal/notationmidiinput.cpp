@@ -719,6 +719,21 @@ void NotationMidiInput::armRecording()
                 if (initialOffsetMs > 0.0 && initialOffsetMs < 500.0) {
                     m_recordBasePlaybackSecs = initialOffsetMs / 1000.0;
                 }
+                // Re-trigger any held first note(s) that started just before count-in ended
+                // so the playback engine transition does not cut off the first note's audio preview!
+                if (!m_playingNotes.empty()) {
+                    std::vector<const EngravingItem*> heldElems;
+                    for (const auto& [pitch, pInfo] : m_playingNotes) {
+                        if (pInfo.note) {
+                            heldElems.push_back(pInfo.note);
+                        }
+                    }
+                    if (!heldElems.empty()) {
+                        auto playParams = makeNoteOnParams(true);
+                        playParams.flushSound = false;
+                        playbackController()->playElements(heldElems, playParams, true);
+                    }
+                }
             }
         }
         m_lastPlaybackSecs = curSecs;
