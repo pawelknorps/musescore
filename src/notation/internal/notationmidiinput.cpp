@@ -885,8 +885,8 @@ void NotationMidiInput::stopRecording()
             QComboBox* voiceCombo = new QComboBox(&dlg);
             voiceCombo->setAccessibleName(voiceTitle);
             voiceLbl->setBuddy(voiceCombo);
-            voiceCombo->addItem(isPl ? QString::fromUtf8("Automatyczny podział (2 głosy)") : QString::fromUtf8("Auto polyphony (2 voices)"), 0);
-            voiceCombo->addItem(isPl ? QString::fromUtf8("Jeden głos — tylko akordy (Głos 1)") : QString::fromUtf8("Single voice — chords only (Voice 1)"), 1);
+            voiceCombo->addItem(isPl ? QString::fromUtf8("Automatyczny podział (do 2 głosów na pięciolinię)") : QString::fromUtf8("Auto polyphony (up to 2 voices per staff)"), 0);
+            voiceCombo->addItem(isPl ? QString::fromUtf8("Tylko akordy (1 głos na pięciolinię)") : QString::fromUtf8("Chords only (1 voice per staff)"), 1);
             voiceCombo->addItem(isPl ? QString::fromUtf8("Dograj do Głosu 2 (zachowaj Głos 1)") : QString::fromUtf8("Overdub into Voice 2 (keep Voice 1)"), 2);
             voiceCombo->addItem(isPl ? QString::fromUtf8("Dograj do Głosu 3 (zachowaj Głos 1–2)") : QString::fromUtf8("Overdub into Voice 3 (keep Voices 1–2)"), 3);
             voiceCombo->setCurrentIndex(s_lastVoiceModeIndex);

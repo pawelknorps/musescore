@@ -17,8 +17,8 @@
 3. Press **`Shift + R`** again or hit **`Space`** to stop recording, choose your quantization grid, split point, triplet option, and latency compensation, and click **Apply & Write Notes**.
 > **Voice Recording Modes (Polyphony & Overdub):**
 In the quantization dialog, you can choose between four **Voice mode** options:
-- **Auto polyphony (2 voices):** Automatically separates simultaneous notes with different rhythms into Voice 1 (stems up) and Voice 2 (stems down).
-- **Single voice — chords only (Voice 1):** Writes all recorded notes as block chords into Voice 1 without splitting into a second voice.
+- **Auto polyphony (up to 2 voices per staff):** Automatically separates simultaneous notes with different rhythms into Voice 1 (stems up) and Voice 2 (stems down) independently on each staff.
+- **Chords only (1 voice per staff):** Writes all recorded notes on each staff as block chords into its main voice without splitting into a second voice (works great together with Hand split point for two-hand piano chords).
 - **Overdub into Voice 2 / Voice 3 (keep existing voices):** Allows multi-pass polyphonic recording (e.g., Bach suites or fugues). Record Voice 1 first, rewind the cursor, and record Voice 2 (and Voice 3) on top while listening to the previously recorded voices in playback. Selecting Overdub automatically sets **Hand split point** to the active staff only to keep voices clean.
 
 **Low-Latency Audio Tip:** If you use an external USB/FireWire audio interface and notice sluggish response while playing along with the metronome, lower the **Buffer size** to **256** (or **128**) samples in **Edit → Preferences → I/O** as well as in your audio driver/server settings (e.g., ASIO, CoreAudio, or PipeWire), and adjust the **Audio latency compensation [ms]** value in the quantization dialog if needed.
