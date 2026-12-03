@@ -40,13 +40,12 @@ on:
         required: false
 
 env:
-  DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
   # This information is public and can be extracted by anyone from the final .app file
   APPLE_TEAM_ID: 6EPAF2X3PR
 
 jobs:
   macos_universal:
-    runs-on: macos-26
+    runs-on: macos-15
     steps:
     - name: Cancel Previous Runs
       uses: styfle/cancel-workflow-action@0.13.0
