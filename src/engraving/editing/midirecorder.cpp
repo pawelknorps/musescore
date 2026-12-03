@@ -364,6 +364,90 @@ std::vector<QuantizedChord> MidiRecorder::analyzeAndQuantize(
         }
     }
 
+    // 2c. Split 2-note simultaneous intervals into separate voices ONLY in bars where
+    // genuine two-voice rhythm polyphony was already detected (barHasVoice1 == true).
+    // If all notes in the bar share the same rhythm, everything stays untouched in Voice 0.
+    for (int barStart = 0; barStart <= maxTick; barStart += barTicks) {
+        int barEnd = barStart + barTicks;
+        bool barHasVoice1 = false;
+        for (const auto& ch : groupedChords) {
+            if (ch.startTick >= barStart && ch.startTick < barEnd && ch.voice == 1) {
+                barHasVoice1 = true;
+                break;
+            }
+        }
+        if (!barHasVoice1) continue;
+
+        std::vector<QuantizedChord> extraChords;
+        for (auto& ch : groupedChords) {
+            if (ch.startTick >= barStart && ch.startTick < barEnd && ch.pitches.size() == 2) {
+                int otherVoice = (ch.voice == 0) ? 1 : 0;
+                bool otherBusy = false;
+                for (const auto& other : groupedChords) {
+                    if (&other != &ch && other.voice == otherVoice
+                        && other.startTick < ch.endTick() && other.endTick() > ch.startTick) {
+                        otherBusy = true;
+                        break;
+                    }
+                }
+                if (!otherBusy) {
+                    std::sort(ch.pitches.begin(), ch.pitches.end());
+                    QuantizedChord upperCh;
+                    upperCh.startTick = ch.startTick;
+                    upperCh.durationTicks = ch.durationTicks;
+                    upperCh.voice = 0;
+                    upperCh.pitches.push_back(ch.pitches[1]); // higher note -> Voice 0
+
+                    ch.voice = 1;
+                    ch.pitches.resize(1); // lower note -> Voice 1
+                    extraChords.push_back(upperCh);
+                }
+            }
+        }
+        groupedChords.insert(groupedChords.end(), extraChords.begin(), extraChords.end());
+
+        // Re-verify after splitting: ensure higher voice is always Voice 0 and lower is Voice 1
+        double sum0 = 0.0, sum1 = 0.0;
+        int cnt0 = 0, cnt1 = 0;
+        for (const auto& ch : groupedChords) {
+            if (ch.startTick >= barStart && ch.startTick < barEnd) {
+                for (int p : ch.pitches) {
+                    if (ch.voice == 0) { sum0 += p; cnt0++; }
+                    else if (ch.voice == 1) { sum1 += p; cnt1++; }
+                }
+            }
+        }
+        if (cnt0 > 0 && cnt1 > 0 && (sum0 / cnt0) < (sum1 / cnt1)) {
+            for (auto& ch : groupedChords) {
+                if (ch.startTick >= barStart && ch.startTick < barEnd) {
+                    if (ch.voice == 0) ch.voice = 1;
+                    else if (ch.voice == 1) ch.voice = 0;
+                }
+            }
+        }
+    }
+
+    // 2d. Strict per-voice non-overlap enforcement:
+    // Within a single voice, no note may ever overlap the start of the next note in that voice.
+    for (int v = 0; v < static_cast<int>(VOICES); ++v) {
+        std::vector<size_t> vIdx;
+        for (size_t i = 0; i < groupedChords.size(); ++i) {
+            if (groupedChords[i].voice == v) {
+                vIdx.push_back(i);
+            }
+        }
+        std::sort(vIdx.begin(), vIdx.end(), [&](size_t a, size_t b) {
+            return groupedChords[a].startTick < groupedChords[b].startTick;
+        });
+        for (size_t k = 0; k + 1 < vIdx.size(); ++k) {
+            QuantizedChord& curr = groupedChords[vIdx[k]];
+            const QuantizedChord& next = groupedChords[vIdx[k + 1]];
+            if (curr.endTick() > next.startTick) {
+                curr.durationTicks = std::max(gridTicks, next.startTick - curr.startTick);
+            }
+        }
+    }
+
     // 3. Auto-Legato / Fill small gaps (<= 240 ticks = 1/8 note) within each voice
     // Prevents unwanted 1/16 rests when lifting fingers between chord changes
     const int maxGapFillTicks = 240;
