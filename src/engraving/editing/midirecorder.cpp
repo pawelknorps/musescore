@@ -605,17 +605,22 @@ std::vector<QuantizedChord> MidiRecorder::analyzeAndQuantize(
         for (size_t k = 0; k < mergedDrums.size(); ++k) {
             int barEnd = ((mergedDrums[k].startTick / measureTicks) + 1) * measureTicks;
             int maxAllowedInBar = std::max(gridTicks, barEnd - mergedDrums[k].startTick);
-            int beatEnd = ((mergedDrums[k].startTick / 480) + 1) * 480;
-            int durToBeatEnd = std::min(beatEnd - mergedDrums[k].startTick, maxAllowedInBar);
+            int gapToNext = maxAllowedInBar;
             if (k + 1 < mergedDrums.size() && mergedDrums[k].voice == mergedDrums[k + 1].voice) {
-                int gapToNext = std::max(gridTicks, mergedDrums[k + 1].startTick - mergedDrums[k].startTick);
-                if (gapToNext <= 480) {
-                    mergedDrums[k].durationTicks = std::min(gapToNext, maxAllowedInBar);
-                } else {
-                    mergedDrums[k].durationTicks = std::max(gridTicks, durToBeatEnd);
-                }
+                gapToNext = std::min(maxAllowedInBar, std::max(gridTicks, mergedDrums[k + 1].startTick - mergedDrums[k].startTick));
+            }
+            // Only extend percussive hits to clean binary values (120, 240, 480) that align with the beat grid:
+            // - Hits on quarter-note beats (startTick % 480 == 0): 480 if gap>=480, 240 if gap>=240, else 120
+            // - Hits on eighth-note beats (startTick % 240 == 0): 240 if gap>=240, else 120
+            // - Off-beat 16th hits (startTick % 240 != 0): always 120 so they resolve cleanly to the next eighth-note boundary
+            if (mergedDrums[k].startTick % 480 == 0) {
+                if (gapToNext >= 480) mergedDrums[k].durationTicks = 480;
+                else if (gapToNext >= 240) mergedDrums[k].durationTicks = 240;
+                else mergedDrums[k].durationTicks = 120;
+            } else if (mergedDrums[k].startTick % 240 == 0) {
+                mergedDrums[k].durationTicks = (gapToNext >= 240) ? 240 : 120;
             } else {
-                mergedDrums[k].durationTicks = std::max(gridTicks, durToBeatEnd);
+                mergedDrums[k].durationTicks = 120;
             }
         }
         for (auto& ch : mergedDrums) {
