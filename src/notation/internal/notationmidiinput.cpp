@@ -753,7 +753,8 @@ bool s_lastTriplets = false;
 bool s_lastRegroupRhythms = true;
 int s_lastLatencyMs = -1; // auto-detected on first open
 int s_lastSplitIndex = 0; // No split (active staff only)
-int s_lastVoiceModeIndex = 1; // Chords only
+int s_lastVoiceModeIndex = 1; // Chords only for pitched staves
+int s_lastDrumVoiceModeIndex = 0; // Auto polyphony (2 voices) for drum staves
 }
 
 void NotationMidiInput::stopRecording()
@@ -826,7 +827,8 @@ void NotationMidiInput::stopRecording()
         req.smpRate = static_cast<int>(smpRate);
         req.showSplitOption = isPartMultiStaff;
         req.splitIndex = s_lastSplitIndex;
-        req.voiceModeIndex = s_lastVoiceModeIndex;
+        const bool isDrumStaffStop = (recStaffObj && recStaffObj->isDrumStaff(Fraction::fromTicks(m_recordingStartTick)));
+        req.voiceModeIndex = isDrumStaffStop ? s_lastDrumVoiceModeIndex : s_lastVoiceModeIndex;
 
         m_quantizeDialogChannel.send(req);
         return;
@@ -884,8 +886,14 @@ void NotationMidiInput::applyQuantizationResult(const QString& jsonResult)
         latencyMs = s_lastLatencyMs;
         s_lastSplitIndex = obj.value("splitIndex").toInt(s_lastSplitIndex);
         splitPitch = obj.value("splitPitch").toInt(-1);
-        s_lastVoiceModeIndex = obj.value("voiceModeIndex").toInt(s_lastVoiceModeIndex);
-        voiceMode = static_cast<mu::engraving::VoiceSeparationMode>(obj.value("voiceMode").toInt(1));
+        Staff* applyStaffObj = sc->staff((m_recordingStaffIdx == muse::nidx || m_recordingStaffIdx >= sc->nstaves()) ? 0 : m_recordingStaffIdx);
+        const bool isDrumStaffApply = (applyStaffObj && applyStaffObj->isDrumStaff(Fraction::fromTicks(m_recordingStartTick)));
+        if (isDrumStaffApply) {
+            s_lastDrumVoiceModeIndex = obj.value("voiceModeIndex").toInt(s_lastDrumVoiceModeIndex);
+        } else {
+            s_lastVoiceModeIndex = obj.value("voiceModeIndex").toInt(s_lastVoiceModeIndex);
+        }
+        voiceMode = static_cast<mu::engraving::VoiceSeparationMode>(obj.value("voiceMode").toInt(isDrumStaffApply ? 0 : 1));
     }
 
     int measureTicks = m_pendingMeasureTicks;
