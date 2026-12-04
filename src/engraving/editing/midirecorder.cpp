@@ -598,9 +598,24 @@ std::vector<QuantizedChord> MidiRecorder::analyzeAndQuantize(
                 mergedDrums.push_back(ch);
             }
         }
-        for (size_t k = 0; k + 1 < mergedDrums.size(); ++k) {
-            if (mergedDrums[k].voice == mergedDrums[k + 1].voice && mergedDrums[k].endTick() > mergedDrums[k + 1].startTick) {
-                mergedDrums[k].durationTicks = std::max(gridTicks, mergedDrums[k + 1].startTick - mergedDrums[k].startTick);
+        // Percussion impulse-duration optimization:
+        // Drum/cymbal hits are percussive impulses; extend short hits up to the next hit in the same voice
+        // (up to a quarter note = 480 ticks) and ensure isolated hits are at least an eighth note (240 ticks)
+        // so 16th note + 16th rest never appears.
+        for (size_t k = 0; k < mergedDrums.size(); ++k) {
+            int barEnd = ((mergedDrums[k].startTick / measureTicks) + 1) * measureTicks;
+            int maxAllowedInBar = std::max(gridTicks, barEnd - mergedDrums[k].startTick);
+            if (k + 1 < mergedDrums.size() && mergedDrums[k].voice == mergedDrums[k + 1].voice) {
+                int gapToNext = mergedDrums[k + 1].startTick - mergedDrums[k].startTick;
+                if (gapToNext <= 480) {
+                    mergedDrums[k].durationTicks = std::min(gapToNext, maxAllowedInBar);
+                } else {
+                    int minPercDur = (mergedDrums[k].startTick % 480 == 0) ? 480 : 240;
+                    mergedDrums[k].durationTicks = std::min(std::max(mergedDrums[k].durationTicks, minPercDur), maxAllowedInBar);
+                }
+            } else {
+                int minPercDur = (mergedDrums[k].startTick % 480 == 0) ? 480 : 240;
+                mergedDrums[k].durationTicks = std::min(std::max(mergedDrums[k].durationTicks, minPercDur), maxAllowedInBar);
             }
         }
         for (auto& ch : mergedDrums) {
