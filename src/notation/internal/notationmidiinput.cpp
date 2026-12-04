@@ -936,9 +936,10 @@ void NotationMidiInput::applyQuantizationResult(const QString& jsonResult)
                 mu::engraving::MidiRecorder::writeToScore(sc, lowerStaffIdx, m_recordingStartTick, lowerChords);
             }
         } else {
+            const bool isDrumStaff = (recStaffObj && recStaffObj->isDrumStaff(Fraction::fromTicks(m_recordingStartTick)));
             std::vector<mu::engraving::QuantizedChord> chords =
-                mu::engraving::MidiRecorder::analyzeAndQuantize(compensatedNotes, gridTicks, measureTicks, allowTriplets, voiceMode);
-            mu::engraving::MidiRecorder::writeToScore(sc, staffIdx, m_recordingStartTick, chords);
+                mu::engraving::MidiRecorder::analyzeAndQuantize(compensatedNotes, gridTicks, measureTicks, allowTriplets, voiceMode, isDrumStaff);
+            mu::engraving::MidiRecorder::writeToScore(sc, staffIdx, m_recordingStartTick, chords, isDrumStaff);
         }
         size_t measuresBefore = sc->nmeasures();
         int maxRecordedEndTick = m_recordingStartTick + measureTicks;

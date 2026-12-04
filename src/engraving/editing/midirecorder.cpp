@@ -44,7 +44,8 @@ std::vector<QuantizedChord> MidiRecorder::analyzeAndQuantize(
     int gridTicks,
     int measureTicks,
     bool allowTriplets,
-    VoiceSeparationMode voiceMode)
+    VoiceSeparationMode voiceMode,
+    bool isDrumStaff)
 {
     std::vector<QuantizedChord> result;
     if (rawNotes.empty() || gridTicks <= 0) {
@@ -542,6 +543,72 @@ std::vector<QuantizedChord> MidiRecorder::analyzeAndQuantize(
         }
     }
 
+    // Dedicated 2-voice drumkit separation in AutoPolyphony:
+    // Voice 0 (stems up): cymbals/hi-hats; Voice 1 (stems down): kick, snare, toms, pedal hi-hat
+    if (isDrumStaff && voiceMode == VoiceSeparationMode::AutoPolyphony) {
+        auto isDrumCymbal = [](int pitch) {
+            return pitch == 42 || pitch == 46 || (pitch >= 49 && pitch <= 59);
+        };
+        std::vector<QuantizedChord> drumChords;
+        bool hasCymbalVoice = false;
+        for (const auto& ch : groupedChords) {
+            std::vector<int> upperPitches;
+            std::vector<int> lowerPitches;
+            for (int p : ch.pitches) {
+                if (isDrumCymbal(p)) {
+                    upperPitches.push_back(p);
+                } else {
+                    lowerPitches.push_back(p);
+                }
+            }
+            if (!upperPitches.empty()) {
+                hasCymbalVoice = true;
+                QuantizedChord c0 = ch;
+                c0.voice = 0;
+                c0.pitches = upperPitches;
+                drumChords.push_back(c0);
+            }
+            if (!lowerPitches.empty()) {
+                QuantizedChord c1 = ch;
+                c1.voice = 1;
+                c1.pitches = lowerPitches;
+                drumChords.push_back(c1);
+            }
+        }
+        if (!hasCymbalVoice) {
+            for (auto& c : drumChords) {
+                c.voice = 0;
+            }
+        }
+        // Merge chords with identical startTick and voice, and trim overlaps within each voice
+        std::sort(drumChords.begin(), drumChords.end(), [](const QuantizedChord& a, const QuantizedChord& b) {
+            if (a.voice != b.voice) return a.voice < b.voice;
+            return a.startTick < b.startTick;
+        });
+        std::vector<QuantizedChord> mergedDrums;
+        for (const auto& ch : drumChords) {
+            if (!mergedDrums.empty() && mergedDrums.back().voice == ch.voice && mergedDrums.back().startTick == ch.startTick) {
+                for (int p : ch.pitches) {
+                    if (std::find(mergedDrums.back().pitches.begin(), mergedDrums.back().pitches.end(), p) == mergedDrums.back().pitches.end()) {
+                        mergedDrums.back().pitches.push_back(p);
+                    }
+                }
+                mergedDrums.back().durationTicks = std::max(mergedDrums.back().durationTicks, ch.durationTicks);
+            } else {
+                mergedDrums.push_back(ch);
+            }
+        }
+        for (size_t k = 0; k + 1 < mergedDrums.size(); ++k) {
+            if (mergedDrums[k].voice == mergedDrums[k + 1].voice && mergedDrums[k].endTick() > mergedDrums[k + 1].startTick) {
+                mergedDrums[k].durationTicks = std::max(gridTicks, mergedDrums[k + 1].startTick - mergedDrums[k].startTick);
+            }
+        }
+        for (auto& ch : mergedDrums) {
+            std::sort(ch.pitches.begin(), ch.pitches.end());
+        }
+        return mergedDrums;
+    }
+
     // Apply explicit user VoiceSeparationMode override if not AutoPolyphony
     if (voiceMode != VoiceSeparationMode::AutoPolyphony) {
         int targetVoice = 0;
@@ -588,7 +655,8 @@ void MidiRecorder::writeToScore(
     Score* score,
     staff_idx_t staffIdx,
     int recordingStartTick,
-    const std::vector<QuantizedChord>& chords)
+    const std::vector<QuantizedChord>& chords,
+    bool isDrumStaff)
 {
     if (!score || chords.empty()) {
         return;
@@ -882,7 +950,11 @@ void MidiRecorder::writeToScore(
                 }
             }
             NoteVal nv0 = score->noteVal(ch.pitches[0], staffIdx, true);
-            score->setNoteRest(seg, track, nv0, Fraction::fromTicks(safeDuration), DirectionV::AUTO);
+            DirectionV stemDir = DirectionV::AUTO;
+            if (isDrumStaff && !voiceChords[1].empty()) {
+                stemDir = (v == 0) ? DirectionV::UP : DirectionV::DOWN;
+            }
+            score->setNoteRest(seg, track, nv0, Fraction::fromTicks(safeDuration), stemDir);
 
             // If chord has multiple notes, add remaining pitches to the created Chord element
             // AND propagate them across any tied chords spanning barlines!

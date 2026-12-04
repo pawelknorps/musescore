@@ -67,13 +67,15 @@ public:
         int gridTicks,
         int measureTicks = 1920,
         bool allowTriplets = false,
-        VoiceSeparationMode voiceMode = VoiceSeparationMode::AutoPolyphony);
+        VoiceSeparationMode voiceMode = VoiceSeparationMode::AutoPolyphony,
+        bool isDrumStaff = false);
 
     static void writeToScore(
         Score* score,
         staff_idx_t staffIdx,
         int recordingStartTick,
-        const std::vector<QuantizedChord>& chords);
+        const std::vector<QuantizedChord>& chords,
+        bool isDrumStaff = false);
 };
 
 } // namespace mu::engraving
