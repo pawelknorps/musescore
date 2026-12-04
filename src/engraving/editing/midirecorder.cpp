@@ -605,9 +605,12 @@ std::vector<QuantizedChord> MidiRecorder::analyzeAndQuantize(
         for (size_t k = 0; k < mergedDrums.size(); ++k) {
             int barEnd = ((mergedDrums[k].startTick / measureTicks) + 1) * measureTicks;
             int maxAllowedInBar = std::max(gridTicks, barEnd - mergedDrums[k].startTick);
-            if (k + 1 < mergedDrums.size() && mergedDrums[k].voice == mergedDrums[k + 1].voice) {
+            bool onEighthGrid = (mergedDrums[k].startTick % 240 == 0);
+            if (!onEighthGrid) {
+                mergedDrums[k].durationTicks = std::min(120, maxAllowedInBar);
+            } else if (k + 1 < mergedDrums.size() && mergedDrums[k].voice == mergedDrums[k + 1].voice) {
                 int gapToNext = mergedDrums[k + 1].startTick - mergedDrums[k].startTick;
-                if (gapToNext <= 480) {
+                if (gapToNext <= 480 && (gapToNext % 240 == 0)) {
                     mergedDrums[k].durationTicks = std::min(gapToNext, maxAllowedInBar);
                 } else {
                     int minPercDur = (mergedDrums[k].startTick % 480 == 0) ? 480 : 240;
@@ -685,8 +688,6 @@ void MidiRecorder::writeToScore(
             voiceChords[ch.voice].push_back(ch);
         }
     }
-
-    score->startCmd(muse::TranslatableString::untranslatable("Real-time MIDI recording"));
 
     auto fillGapWithRests = [&](track_idx_t trk, int fromTick, int toTick) {
         int cur = fromTick;
