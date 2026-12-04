@@ -62,6 +62,10 @@ public:
 
     void onRealtimeAdvance() override;
 
+    muse::async::Channel<MidiQuantizeDialogRequest> quantizeDialogRequested() const override { return m_quantizeDialogChannel; }
+    void applyQuantizationResult(const QString& jsonResult) override;
+    void cancelQuantization() override;
+
     void armRecording() override;
     void stopRecording() override;
     bool isRecording() const override;
@@ -103,6 +107,8 @@ private:
     INotationInteractionPtr m_notationInteraction;
     INotationUndoStackPtr m_undoStack;
     muse::async::Channel<std::vector<const Note*> > m_notesReceivedChannel;
+    muse::async::Channel<MidiQuantizeDialogRequest> m_quantizeDialogChannel;
+    int m_pendingMeasureTicks = 1920;
 
     QTimer m_processTimer;
     std::vector<muse::midi::Event> m_eventsQueue;

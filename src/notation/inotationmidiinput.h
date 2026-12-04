@@ -41,6 +41,23 @@ public:
 
     virtual void onRealtimeAdvance() = 0;
 
+    struct MidiQuantizeDialogRequest {
+        int tsNum = 4;
+        int tsDenom = 4;
+        int gridIndex = 2;
+        bool allowTriplets = false;
+        int latencyMs = 20;
+        int bufSize = 0;
+        int smpRate = 0;
+        bool showSplitOption = false;
+        int splitIndex = 5;
+        int voiceModeIndex = 0;
+    };
+
+    virtual muse::async::Channel<MidiQuantizeDialogRequest> quantizeDialogRequested() const { return {}; }
+    virtual void applyQuantizationResult(const QString&) {}
+    virtual void cancelQuantization() {}
+
     virtual void armRecording() {}
     virtual void stopRecording() {}
     virtual bool isRecording() const { return false; }

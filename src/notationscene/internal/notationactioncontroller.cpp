@@ -1088,6 +1088,27 @@ void NotationActionController::toggleMidiRealtimeRecord()
     if (midiInput->isRecording() || midiInput->isRecordingArmed()) {
         midiInput->stopRecording();
     } else {
+        midiInput->quantizeDialogRequested().onReceive(this, [this, midiInput](const INotationMidiInput::MidiQuantizeDialogRequest& req) {
+            muse::UriQuery query("musescore://notation/midiquantize");
+            query.addParam("tsNum", muse::Val(req.tsNum));
+            query.addParam("tsDenom", muse::Val(req.tsDenom));
+            query.addParam("gridIndex", muse::Val(req.gridIndex));
+            query.addParam("allowTriplets", muse::Val(req.allowTriplets));
+            query.addParam("latencyMs", muse::Val(req.latencyMs));
+            query.addParam("bufSize", muse::Val(req.bufSize));
+            query.addParam("smpRate", muse::Val(req.smpRate));
+            query.addParam("showSplitOption", muse::Val(req.showSplitOption));
+            query.addParam("splitIndex", muse::Val(req.splitIndex));
+            query.addParam("voiceModeIndex", muse::Val(req.voiceModeIndex));
+
+            muse::RetVal<muse::Val> rv = interactive()->openSync(query);
+            if (!rv.ret) {
+                midiInput->cancelQuantization();
+                return;
+            }
+            midiInput->applyQuantizationResult(QString::fromStdString(rv.val.toString()));
+        }, Asyncable::Mode::SetReplace);
+
         midiInput->armRecording();
     }
 }

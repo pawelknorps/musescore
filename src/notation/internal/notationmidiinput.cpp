@@ -1,3 +1,5 @@
+#include <QJsonDocument>
+#include <QJsonObject>
 /*
  * SPDX-License-Identifier: GPL-3.0-only
  * MuseScore-Studio-CLA-applies
@@ -21,15 +23,6 @@
  */
 #include "notationmidiinput.h"
 #include "audio/main/iaudioconfiguration.h"
-#include <QSpinBox>
-#include <QDialog>
-#include <QLocale>
-#include <QVBoxLayout>
-#include <QHBoxLayout>
-#include <QLabel>
-#include <QComboBox>
-#include <QCheckBox>
-#include <QPushButton>
 
 #include <QGuiApplication>
 
@@ -713,12 +706,12 @@ void NotationMidiInput::armRecording()
     playbackController()->currentPlaybackPositionChanged().onReceive(this, [this, startSecsAtRecord](muse::audio::secs_t secs, muse::midi::tick_t tick) {
         double curSecs = static_cast<double>(secs);
         if (m_recordState == RecordingModeState::Armed) {
-            // Po zakonczeniu count-in zegar przekracza punkt startu taktu (curSecs > startSecsAtRecord + 0.005)
+            // Once count-in finishes, playback clock passes the recording start tick (curSecs > startSecsAtRecord + 0.005)
             if (curSecs > startSecsAtRecord + 0.005 && static_cast<int>(tick) >= m_recordingStartTick) {
                 m_recordState = RecordingModeState::Recording;
                 m_lastPlaybackTick = m_recordingStartTick;
                 m_recordElapsedTimer.start();
-                // Doliczamy dokladny ulamek sekundy, jaki juz uplynal od poczatku taktu
+                // Account for the exact sub-beat fraction already elapsed since the start of the measure
                 double initialOffsetMs = (curSecs - startSecsAtRecord) * 1000.0;
                 if (initialOffsetMs > 0.0 && initialOffsetMs < 500.0) {
                     m_recordBasePlaybackSecs = initialOffsetMs / 1000.0;
@@ -816,122 +809,81 @@ void NotationMidiInput::stopRecording()
 
         static int s_lastSplitIndex = 5; // C4 (60)
         static int s_lastVoiceModeIndex = 0;
-        int gridTicks = 120;
-        bool allowTriplets = false;
-        int latencyMs = s_lastLatencyMs;
-        int splitPitch = 60;
-        mu::engraving::VoiceSeparationMode voiceMode = mu::engraving::VoiceSeparationMode::AutoPolyphony;
-        const bool showSplitOption = isPartMultiStaff;
-        {
-            const bool isPl = (QLocale::system().language() == QLocale::Polish);
-            QDialog dlg;
-            dlg.setWindowTitle(isPl ? QString::fromUtf8("Parametry kwantyzacji MIDI") : QString::fromUtf8("MIDI Quantization Settings"));
-            dlg.setMinimumWidth(360);
-            QVBoxLayout* lay = new QVBoxLayout(&dlg);
-            lay->addWidget(new QLabel((isPl ? QString::fromUtf8("Metrum taktu: %1/%2") : QString::fromUtf8("Time signature: %1/%2"))
-                .arg(startMeasure ? startMeasure->timesig().numerator() : 4)
-                .arg(startMeasure ? startMeasure->timesig().denominator() : 4), &dlg));
-            QHBoxLayout* row = new QHBoxLayout();
-            QString gridTitle = isPl ? QString::fromUtf8("Najmniejsza wartość:") : QString::fromUtf8("Smallest note value:");
-            QLabel* gridLbl = new QLabel(gridTitle, &dlg);
-            row->addWidget(gridLbl);
-            QComboBox* combo = new QComboBox(&dlg);
-            combo->setAccessibleName(gridTitle);
-            gridLbl->setBuddy(combo);
-            combo->addItem(isPl ? QString::fromUtf8("Ćwierćnuta (1/4)") : QString::fromUtf8("Quarter note (1/4)"), 480);
-            combo->addItem(isPl ? QString::fromUtf8("Ósemka (1/8)") : QString::fromUtf8("Eighth note (1/8)"), 240);
-            combo->addItem(isPl ? QString::fromUtf8("Szesnastka (1/16)") : QString::fromUtf8("Sixteenth note (1/16)"), 120);
-            combo->addItem(isPl ? QString::fromUtf8("Trzydziestodwójka (1/32)") : QString::fromUtf8("Thirty-second note (1/32)"), 60);
-            combo->setCurrentIndex(s_lastGridIndex);
-            row->addWidget(combo);
-            lay->addLayout(row);
-            QCheckBox* trip = new QCheckBox(isPl ? QString::fromUtf8("Uwzględnij triole (ósemkowe / ćwierćnutowe)") : QString::fromUtf8("Allow triplets (eighth / quarter)"), &dlg);
-            trip->setChecked(s_lastTriplets);
-            lay->addWidget(trip);
-            QHBoxLayout* latRow = new QHBoxLayout();
-            QString latTitle = (bufSize > 0 && smpRate > 0)
-                ? (isPl ? QString::fromUtf8("Kompensacja latencji (bufor %1 @ %2 Hz) [ms]:") : QString::fromUtf8("Audio latency compensation (buffer %1 @ %2 Hz) [ms]:")).arg(bufSize).arg(smpRate)
-                : (isPl ? QString::fromUtf8("Kompensacja latencji audio [ms]:") : QString::fromUtf8("Audio latency compensation [ms]:"));
-            QLabel* latLbl = new QLabel(latTitle, &dlg);
-            latRow->addWidget(latLbl);
-            QSpinBox* latSpin = new QSpinBox(&dlg);
-            latSpin->setAccessibleName(latTitle);
-            latLbl->setBuddy(latSpin);
-            latSpin->setRange(0, 200);
-            latSpin->setValue(s_lastLatencyMs);
-            latRow->addWidget(latSpin);
-            lay->addLayout(latRow);
-            QComboBox* splitCombo = nullptr;
-            if (showSplitOption) {
-                QHBoxLayout* splitRow = new QHBoxLayout();
-                QString splitTitle = isPl ? QString::fromUtf8("Punkt podziału rąk (Split):") : QString::fromUtf8("Hand split point:");
-                QLabel* splitLbl = new QLabel(splitTitle, &dlg);
-                splitRow->addWidget(splitLbl);
-                splitCombo = new QComboBox(&dlg);
-                splitCombo->setAccessibleName(splitTitle);
-                splitLbl->setBuddy(splitCombo);
-                splitCombo->addItem(isPl ? QString::fromUtf8("Brak podziału (tylko aktywna pięciolinia)") : QString::fromUtf8("No split (active staff only)"), -1);
-                splitCombo->addItem(isPl ? QString::fromUtf8("F3 (poniżej F3 -> lewa ręka)") : QString::fromUtf8("F3 (below F3 -> left hand)"), 53);
-                splitCombo->addItem(isPl ? QString::fromUtf8("G3 (poniżej G3 -> lewa ręka)") : QString::fromUtf8("G3 (below G3 -> left hand)"), 55);
-                splitCombo->addItem(isPl ? QString::fromUtf8("A3 (poniżej A3 -> lewa ręka)") : QString::fromUtf8("A3 (below A3 -> left hand)"), 57);
-                splitCombo->addItem(isPl ? QString::fromUtf8("B3 (poniżej B3 -> lewa ręka)") : QString::fromUtf8("B3 (below B3 -> left hand)"), 59);
-                splitCombo->addItem(isPl ? QString::fromUtf8("C4 (poniżej C4 -> lewa ręka)") : QString::fromUtf8("C4 (below C4 -> left hand)"), 60);
-                splitCombo->addItem(isPl ? QString::fromUtf8("D4 (poniżej D4 -> lewa ręka)") : QString::fromUtf8("D4 (below D4 -> left hand)"), 62);
-                splitCombo->addItem(isPl ? QString::fromUtf8("E4 (poniżej E4 -> lewa ręka)") : QString::fromUtf8("E4 (below E4 -> left hand)"), 64);
-                splitCombo->setCurrentIndex(s_lastSplitIndex);
-                splitRow->addWidget(splitCombo);
-                lay->addLayout(splitRow);
-            }
-            QHBoxLayout* voiceRow = new QHBoxLayout();
-            QString voiceTitle = isPl ? QString::fromUtf8("Tryb głosów:") : QString::fromUtf8("Voice mode:");
-            QLabel* voiceLbl = new QLabel(voiceTitle, &dlg);
-            voiceRow->addWidget(voiceLbl);
-            QComboBox* voiceCombo = new QComboBox(&dlg);
-            voiceCombo->setAccessibleName(voiceTitle);
-            voiceLbl->setBuddy(voiceCombo);
-            voiceCombo->addItem(isPl ? QString::fromUtf8("Automatyczny podział (do 2 głosów na pięciolinię)") : QString::fromUtf8("Auto polyphony (up to 2 voices per staff)"), 0);
-            voiceCombo->addItem(isPl ? QString::fromUtf8("Tylko akordy (1 głos na pięciolinię)") : QString::fromUtf8("Chords only (1 voice per staff)"), 1);
-            voiceCombo->addItem(isPl ? QString::fromUtf8("Dograj do Głosu 2 (zachowaj Głos 1)") : QString::fromUtf8("Overdub into Voice 2 (keep Voice 1)"), 2);
-            voiceCombo->addItem(isPl ? QString::fromUtf8("Dograj do Głosu 3 (zachowaj Głos 1–2)") : QString::fromUtf8("Overdub into Voice 3 (keep Voices 1–2)"), 3);
-            voiceCombo->setCurrentIndex(s_lastVoiceModeIndex);
-            if (splitCombo && voiceCombo->currentData().toInt() >= 2) {
-                splitCombo->setCurrentIndex(0); // No split (active staff only)
-            }
-            QObject::connect(voiceCombo, &QComboBox::currentIndexChanged, &dlg, [voiceCombo, splitCombo](int) {
-                if (!splitCombo) return;
-                if (voiceCombo->currentData().toInt() >= 2) {
-                    splitCombo->setCurrentIndex(0);
-                } else if (s_lastSplitIndex > 0 && splitCombo->currentIndex() == 0) {
-                    splitCombo->setCurrentIndex(s_lastSplitIndex);
-                }
-            });
-            voiceRow->addWidget(voiceCombo);
-            lay->addLayout(voiceRow);
+        m_pendingMeasureTicks = measureTicks;
 
-            QPushButton* ok = new QPushButton(isPl ? QString::fromUtf8("Zastosuj i zapisz nuty") : QString::fromUtf8("Apply & Write Notes"), &dlg);
-            ok->setDefault(true);
-            QObject::connect(ok, &QPushButton::clicked, &dlg, &QDialog::accept);
-            lay->addWidget(ok);
-            dlg.exec();
-            s_lastGridIndex = combo->currentIndex();
-            s_lastTriplets = trip->isChecked();
-            s_lastLatencyMs = latSpin->value();
-            gridTicks = combo->currentData().toInt();
-            allowTriplets = s_lastTriplets;
-            latencyMs = s_lastLatencyMs;
-            s_lastVoiceModeIndex = voiceCombo->currentIndex();
-            voiceMode = static_cast<mu::engraving::VoiceSeparationMode>(voiceCombo->currentData().toInt());
-            if (splitCombo) {
-                if (voiceMode == mu::engraving::VoiceSeparationMode::OverdubVoice2
-                    || voiceMode == mu::engraving::VoiceSeparationMode::OverdubVoice3) {
-                    splitPitch = -1;
-                } else {
-                    s_lastSplitIndex = splitCombo->currentIndex();
-                    splitPitch = splitCombo->currentData().toInt();
-                }
-            }
-        }
+        MidiQuantizeDialogRequest req;
+        req.tsNum = startMeasure ? startMeasure->timesig().numerator() : 4;
+        req.tsDenom = startMeasure ? startMeasure->timesig().denominator() : 4;
+        req.gridIndex = s_lastGridIndex;
+        req.allowTriplets = s_lastTriplets;
+        req.latencyMs = s_lastLatencyMs;
+        req.bufSize = static_cast<int>(bufSize);
+        req.smpRate = static_cast<int>(smpRate);
+        req.showSplitOption = isPartMultiStaff;
+        req.splitIndex = s_lastSplitIndex;
+        req.voiceModeIndex = s_lastVoiceModeIndex;
 
+        m_quantizeDialogChannel.send(req);
+        return;
+    }
+
+    if (m_shouldDisableCountIn && configuration()->isCountInEnabled()) {
+        dispatcher()->dispatch("countin");
+    }
+    m_shouldDisableCountIn = false;
+    if (m_shouldDisableMetronome) {
+        disableMetronome();
+        m_shouldDisableMetronome = false;
+    }
+}
+
+void NotationMidiInput::cancelQuantization()
+{
+    m_recordedNotes.clear();
+    m_playingNotes.clear();
+    if (m_shouldDisableCountIn && configuration()->isCountInEnabled()) {
+        dispatcher()->dispatch("countin");
+    }
+    m_shouldDisableCountIn = false;
+    if (m_shouldDisableMetronome) {
+        disableMetronome();
+        m_shouldDisableMetronome = false;
+    }
+}
+
+void NotationMidiInput::applyQuantizationResult(const QString& jsonResult)
+{
+    Score* sc = score();
+    if (!sc || m_recordedNotes.empty()) {
+        cancelQuantization();
+        return;
+    }
+
+    int gridTicks = 120;
+    bool allowTriplets = false;
+    int latencyMs = 20;
+    int splitPitch = -1;
+    mu::engraving::VoiceSeparationMode voiceMode = mu::engraving::VoiceSeparationMode::AutoPolyphony;
+
+    QJsonDocument doc = QJsonDocument::fromJson(jsonResult.toUtf8());
+    if (doc.isObject()) {
+        QJsonObject obj = doc.object();
+        gridTicks = obj.value("gridTicks").toInt(120);
+        allowTriplets = obj.value("allowTriplets").toBool(false);
+        latencyMs = obj.value("latencyMs").toInt(20);
+        splitPitch = obj.value("splitPitch").toInt(-1);
+        voiceMode = static_cast<mu::engraving::VoiceSeparationMode>(obj.value("voiceMode").toInt(0));
+    }
+
+    int measureTicks = m_pendingMeasureTicks;
+    staff_idx_t recStaffCheck = m_recordingStaffIdx;
+    if (recStaffCheck == muse::nidx || recStaffCheck >= sc->nstaves()) {
+        recStaffCheck = 0;
+    }
+    Staff* recStaffObj = sc->staff(recStaffCheck);
+    Part* recPart = recStaffObj ? recStaffObj->part() : nullptr;
+    const bool isPartMultiStaff = (recPart && recPart->nstaves() >= 2);
+    {
         double beatsPerSecLat = sc->tempo(Fraction::fromTicks(m_recordingStartTick)).val;
         int latencyTicks = static_cast<int>(std::round((latencyMs / 1000.0) * beatsPerSecLat * Constants::DIVISION));
         std::vector<mu::engraving::RecordedNote> compensatedNotes = m_recordedNotes;
@@ -951,7 +903,7 @@ void NotationMidiInput::stopRecording()
             std::vector<mu::engraving::RecordedNote> upperNotes;
             std::vector<mu::engraving::RecordedNote> lowerNotes;
 
-            // Scisly, bezwarunkowy podzial rak wedlug wybranego w oknie punktu podzialu (splitPitch):
+            // Split notes unconditionally between upper and lower staves at the selected splitPitch:
             for (const auto& rn : compensatedNotes) {
                 if (rn.pitch >= splitPitch) {
                     upperNotes.push_back(rn);
@@ -992,7 +944,8 @@ void NotationMidiInput::stopRecording()
         if (m_notationInteraction) {
             m_notationInteraction->selectionChanged().notify();
         }
-    } else if (playbackController()->isPlaying()) {
+    }
+    if (playbackController()->isPlaying()) {
         dispatcher()->dispatch("play");
     }
 

@@ -83,8 +83,8 @@ std::vector<QuantizedChord> MidiRecorder::analyzeAndQuantize(
         return ticks;
     };
 
-    // Grupowanie surowych uderzen po beatach (480 tickow = 100% cwiercnuty)
-    // i procentowe porownanie wzorcow rytmicznych (Triola 33/33/33 vs 8+16+16 vs 16+16+8 vs 16+8+16)
+    // Group raw note onsets by quarter-note beats (480 ticks = 100% beat)
+    // and compare rhythmic ratios (triplet 33/33/33 vs 8+16+16 vs 16+16+8 vs 16+8+16)
     std::vector<bool> isTripletNote(clusteredNotes.size(), false);
     std::vector<int> forcedStart(clusteredNotes.size(), -1);
     std::vector<int> forcedDur(clusteredNotes.size(), -1);
@@ -107,7 +107,7 @@ std::vector<QuantizedChord> MidiRecorder::analyzeAndQuantize(
                 ++j;
             }
 
-            // Zbieramy unikalne punkty startu uderzen w tym bicie
+            // Collect unique onset timestamps within this beat
             std::vector<int> onsets;
             for (size_t k = i; k < j; ++k) {
                 if (onsets.empty() || clusteredNotes[k].startTick != onsets.back()) {
@@ -197,8 +197,8 @@ std::vector<QuantizedChord> MidiRecorder::analyzeAndQuantize(
             }
         }
 
-        // Jesli w biezacym takcie prowadzone byly juz 2 glosy polifoniczne (np. melodia + glos wewnetrzny),
-        // rozdzielamy dwudzwiek na kontynuacje obu glosow zamiast sklejac go w jeden akord
+        // If the current bar already has two active polyphonic voices (e.g., melody + inner voice),
+        // split a simultaneous 2-note interval to continue both voices instead of merging into one chord
         int mTicksCheck = (measureTicks > 0) ? measureTicks : 1920;
         int curBarStart = (onset / mTicksCheck) * mTicksCheck;
         bool barAlreadyPolyphonic = false;
@@ -301,8 +301,8 @@ std::vector<QuantizedChord> MidiRecorder::analyzeAndQuantize(
 
         for (int v = 0; v < static_cast<int>(VOICES); ++v) {
             if (voiceEndTick[v] <= ch.startTick) {
-                // Preferujemy glos aktywny w tym samym takcie o najblizszej wysokosci dzwieku
-                // (chroni przed przerzucaniem szesnastek dolnego glosu do gornego przy powtarzanych nutach!)
+                // Prefer a voice already active in the same bar with the closest pitch
+                // (prevents lower-voice 16th notes from jumping into the upper voice on repeated pitches)
                 if (voiceLastBar[v] == chBar && voiceLastPitch[v] >= 0) {
                     int pitchDist = std::abs(voiceLastPitch[v] - chPitch);
                     int gapTicks = ch.startTick - voiceEndTick[v];
@@ -648,8 +648,8 @@ void MidiRecorder::writeToScore(
             int pos = cur;
             while (rem > 0) {
                 int rel = pos - mStart;
-                // Dobieramy najwieksza czysta wartosc binarna (bez kropek), ktora miesci sie w rem
-                // i zachowuje naturalne wyrownanie rytmiczne wzgledem poczatku taktu (rel)
+                // Pick the largest clean binary rest duration (without dots) that fits into rem
+                // and aligns naturally with the bar start offset (rel)
                 int beatDenom = curM->timesig().denominator();
                 std::vector<int> candidates = (beatDenom >= 8)
                     ? std::vector<int>{ 240, 120, 60 }
@@ -726,14 +726,14 @@ void MidiRecorder::writeToScore(
             }
         }
 
-        // Petla zapisu elementow w glosie z pelnym domknieciem taktow
+        // Write quantized chords in this voice while keeping measure durations complete
         for (size_t idx = 0; idx < voiceChords[v].size(); ++idx) {
             const auto& ch = voiceChords[v][idx];
             if (ch.pitches.empty()) {
                 continue;
             }
 
-            // Domykamy wszystkie zakonczone takty przed ch.startTick uogolniona funkcja oparta na metrum taktu
+            // Fill any completed measures before ch.startTick according to each measure's time signature
             if (ch.startTick > currentTick) {
                 Measure* curM = score->tick2measure(Fraction::fromTicks(currentTick));
                 if (curM && ch.startTick >= curM->endTick().ticks()) {
@@ -746,10 +746,10 @@ void MidiRecorder::writeToScore(
                 }
             }
 
-            // Sprawdzamy, czy ten dzwiek (lub grupa 2-3 dzwiekow w tej samej cwiercnucie) tworzy triole osemkowa (160/320 tickow)
+            // Check whether this note (or group of 2-3 notes in the same quarter beat) forms an eighth-note triplet (160/320 ticks)
             int beatStart = (ch.startTick / 480) * 480;
             size_t endGroup = idx;
-            // Zbieramy wszystkie nuty, ktorych POCZATEK (startTick) miesci sie w tym bicie [beatStart, beatStart + 480)
+            // Collect all notes whose onset (startTick) falls within [beatStart, beatStart + 480)
             while (endGroup + 1 < voiceChords[v].size()
                    && voiceChords[v][endGroup + 1].startTick >= beatStart
                    && voiceChords[v][endGroup + 1].startTick < beatStart + 480) {
@@ -797,7 +797,7 @@ void MidiRecorder::writeToScore(
                             }
                         }
 
-                        // Usuwamy domyslne pauzy z tuplet i wstawiamy 3 czyste sloty na dokladnych tickach +0, +160, +320
+                        // Remove default tuplet rests and populate 3 clean slots at exact offsets +0, +160, +320
                         std::vector<DurationElement*> initEls = tuplet->elements();
                         for (DurationElement* de : initEls) {
                             tuplet->remove(de);
@@ -925,7 +925,7 @@ void MidiRecorder::writeToScore(
             currentTick = ch.startTick + safeDuration;
         }
 
-        // Domykamy koncowke ostatniego taktu w kazdym aktywnym glosie do pelnego metrum
+        // Pad the remainder of the final measure in each active voice up to its full time signature
         if (!voiceChords[v].empty()) {
             Measure* lastVoiceM = score->tick2measure(Fraction::fromTicks(std::max(recordingStartTick, currentTick - 1)));
             if (lastVoiceM && currentTick < lastVoiceM->endTick().ticks()) {
@@ -934,7 +934,7 @@ void MidiRecorder::writeToScore(
         }
     }
 
-    // Puste takty w zakresie nagrania zamieniamy na czysta pauze calotaktowa
+    // Convert empty measures within the recorded range into clean whole-measure rests
     Measure* startM = score->tick2measure(Fraction::fromTicks(recordingStartTick));
     int maxEndTick = recordingStartTick;
     for (const auto& c : chords) {
