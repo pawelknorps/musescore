@@ -901,6 +901,8 @@ void NotationMidiInput::applyQuantizationResult(const QString& jsonResult)
 
         const bool isGrandStaff = isPartMultiStaff;
 
+        sc->startCmd(TranslatableString("undoableAction", "Record MIDI in real time"));
+
         if (isGrandStaff && recPart && splitPitch >= 0) {
             staff_idx_t upperStaffIdx = engraving::track2staff(recPart->startTrack());
             staff_idx_t lowerStaffIdx = upperStaffIdx + 1;
@@ -956,11 +958,13 @@ void NotationMidiInput::applyQuantizationResult(const QString& jsonResult)
                     m_notationInteraction->clearSelection();
                     m_notationInteraction->select({ firstEl }, SelectType::REPLACE, stStart);
                     m_notationInteraction->select({ lastEl }, SelectType::RANGE, stEnd);
-                    m_notationInteraction->regroupNotesAndRests();
+                    sc->cmdResetNoteAndRestGroupings();
                     m_notationInteraction->clearSelection();
                 }
             }
         }
+
+        sc->endCmd();
         if (sc->nmeasures() > measuresBefore) {
             sc->setLayoutAll();
         } else {

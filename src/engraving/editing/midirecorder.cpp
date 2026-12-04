@@ -961,6 +961,5 @@ void MidiRecorder::writeToScore(
         if (m == endM) break;
     }
 
-    score->endCmd();
 }
 } // namespace mu::engraving
