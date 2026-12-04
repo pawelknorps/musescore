@@ -937,10 +937,8 @@ void NotationMidiInput::applyQuantizationResult(const QString& jsonResult)
         if (regroupRhythms) {
             Measure* firstM = sc->tick2measure(Fraction::fromTicks(m_recordingStartTick));
             Segment* startSeg = firstM ? firstM->first(SegmentType::ChordRest) : nullptr;
-            Segment* endSeg = sc->tick2segment(Fraction::fromTicks(maxRecordedEndTick), true, SegmentType::ChordRest, false);
-            if (!endSeg && sc->lastMeasure()) {
-                endSeg = sc->lastMeasure()->last(SegmentType::ChordRest);
-            }
+            Measure* lastRecM = sc->tick2measure(Fraction::fromTicks(std::max(m_recordingStartTick, maxRecordedEndTick - 1)));
+            Segment* endSeg = lastRecM ? lastRecM->last(SegmentType::ChordRest) : nullptr;
             staff_idx_t stStart = staffIdx;
             staff_idx_t stEnd = staffIdx;
             if (isGrandStaff && recPart && splitPitch >= 0) {
