@@ -747,6 +747,15 @@ void NotationMidiInput::armRecording()
     }, Asyncable::Mode::SetReplace);
 }
 
+namespace {
+int s_lastGridIndex = 2; // 1/16
+bool s_lastTriplets = false;
+bool s_lastRegroupRhythms = true;
+int s_lastLatencyMs = -1; // auto-detected on first open
+int s_lastSplitIndex = 0; // No split (active staff only)
+int s_lastVoiceModeIndex = 1; // Chords only
+}
+
 void NotationMidiInput::stopRecording()
 {
     if (m_recordState == RecordingModeState::Inactive) {
@@ -780,10 +789,6 @@ void NotationMidiInput::stopRecording()
         if (startMeasure && startMeasure->ticks().ticks() > 0) {
             measureTicks = startMeasure->ticks().ticks();
         }
-        static int s_lastGridIndex = 2;
-        static bool s_lastTriplets = false;
-        static bool s_lastRegroupRhythms = true;
-        static int s_lastLatencyMs = -1;
         unsigned int bufSize = 0;
         unsigned int smpRate = 0;
         int autoLatencyMs = 20;
@@ -808,8 +813,6 @@ void NotationMidiInput::stopRecording()
         Part* recPart = recStaffObj ? recStaffObj->part() : nullptr;
         const bool isPartMultiStaff = (recPart && recPart->nstaves() >= 2);
 
-        static int s_lastSplitIndex = 0; // No split (active staff only)
-        static int s_lastVoiceModeIndex = 1;
         m_pendingMeasureTicks = measureTicks;
 
         MidiQuantizeDialogRequest req;
@@ -871,12 +874,18 @@ void NotationMidiInput::applyQuantizationResult(const QString& jsonResult)
     QJsonDocument doc = QJsonDocument::fromJson(jsonResult.toUtf8());
     if (doc.isObject()) {
         QJsonObject obj = doc.object();
+        s_lastGridIndex = obj.value("gridIndex").toInt(s_lastGridIndex);
         gridTicks = obj.value("gridTicks").toInt(120);
-        allowTriplets = obj.value("allowTriplets").toBool(false);
-        regroupRhythms = obj.value("regroupRhythms").toBool(true);
-        latencyMs = obj.value("latencyMs").toInt(20);
+        s_lastTriplets = obj.value("allowTriplets").toBool(s_lastTriplets);
+        allowTriplets = s_lastTriplets;
+        s_lastRegroupRhythms = obj.value("regroupRhythms").toBool(s_lastRegroupRhythms);
+        regroupRhythms = s_lastRegroupRhythms;
+        s_lastLatencyMs = obj.value("latencyMs").toInt(s_lastLatencyMs);
+        latencyMs = s_lastLatencyMs;
+        s_lastSplitIndex = obj.value("splitIndex").toInt(s_lastSplitIndex);
         splitPitch = obj.value("splitPitch").toInt(-1);
-        voiceMode = static_cast<mu::engraving::VoiceSeparationMode>(obj.value("voiceMode").toInt(0));
+        s_lastVoiceModeIndex = obj.value("voiceModeIndex").toInt(s_lastVoiceModeIndex);
+        voiceMode = static_cast<mu::engraving::VoiceSeparationMode>(obj.value("voiceMode").toInt(1));
     }
 
     int measureTicks = m_pendingMeasureTicks;
