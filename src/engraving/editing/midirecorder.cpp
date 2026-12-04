@@ -959,7 +959,7 @@ void MidiRecorder::writeToScore(
                     int sTick = s->tick().ticks();
                     if (sTick >= ch.startTick && sTick < ch.startTick + safeDuration) {
                         if (EngravingItem* oldEl = s->element(track); oldEl && oldEl->isRest()) {
-                            s->removeElement(track);
+                            score->undoRemoveElement(oldEl);
                         }
                     }
                 }
