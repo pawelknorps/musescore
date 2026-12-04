@@ -52,7 +52,7 @@ public:
         int smpRate = 0;
         bool showSplitOption = false;
         int splitIndex = 5;
-        int voiceModeIndex = 0;
+        int voiceModeIndex = 1;
     };
 
     virtual muse::async::Channel<MidiQuantizeDialogRequest> quantizeDialogRequested() const { return {}; }

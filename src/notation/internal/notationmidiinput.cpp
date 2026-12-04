@@ -809,7 +809,7 @@ void NotationMidiInput::stopRecording()
         const bool isPartMultiStaff = (recPart && recPart->nstaves() >= 2);
 
         static int s_lastSplitIndex = 5; // C4 (60)
-        static int s_lastVoiceModeIndex = 0;
+        static int s_lastVoiceModeIndex = 1;
         m_pendingMeasureTicks = measureTicks;
 
         MidiQuantizeDialogRequest req;

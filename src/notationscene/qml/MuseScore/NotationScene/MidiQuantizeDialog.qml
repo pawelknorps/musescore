@@ -28,7 +28,7 @@ StyledDialogView {
     property int smpRate: 0
     property bool showSplitOption: false
     property int splitIndex: 5
-    property int voiceModeIndex: 0
+    property int voiceModeIndex: 1
 
     readonly property var gridOptions: [
         { text: qsTrc("notation", "Quarter note (1/4)"), value: 480 },
