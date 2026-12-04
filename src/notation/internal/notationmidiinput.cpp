@@ -936,19 +936,18 @@ void NotationMidiInput::applyQuantizationResult(const QString& jsonResult)
         }
         if (regroupRhythms) {
             Measure* firstM = sc->tick2measure(Fraction::fromTicks(m_recordingStartTick));
-            Segment* startSeg = firstM ? firstM->first(SegmentType::ChordRest) : nullptr;
             Measure* lastRecM = sc->tick2measure(Fraction::fromTicks(std::max(m_recordingStartTick, maxRecordedEndTick - 1)));
-            Segment* endSeg = (lastRecM && lastRecM->nextMeasure()) ? lastRecM->nextMeasure()->first(SegmentType::ChordRest) : nullptr;
             staff_idx_t stStart = staffIdx;
             staff_idx_t stEnd = staffIdx;
             if (isGrandStaff && recPart && splitPitch >= 0) {
                 stStart = engraving::track2staff(recPart->startTrack());
                 stEnd = std::min(stStart + 1, sc->nstaves() > 0 ? sc->nstaves() - 1 : 0);
             }
-            if (startSeg && endSeg && stStart <= stEnd && stEnd < sc->nstaves()) {
+            if (firstM && lastRecM && stStart <= stEnd && stEnd < sc->nstaves()) {
                 sc->startCmd(TranslatableString("undoableAction", "Regroup rhythms"));
                 sc->deselectAll();
-                sc->selection().setRange(startSeg, endSeg, stStart, stEnd);
+                sc->selection().setRangeTicks(firstM->tick(), lastRecM->endTick(), stStart, stEnd);
+                sc->selection().setState(SelState::RANGE);
                 sc->cmdResetNoteAndRestGroupings();
                 sc->deselectAll();
                 sc->endCmd();
