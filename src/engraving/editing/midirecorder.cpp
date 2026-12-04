@@ -605,17 +605,17 @@ std::vector<QuantizedChord> MidiRecorder::analyzeAndQuantize(
         for (size_t k = 0; k < mergedDrums.size(); ++k) {
             int barEnd = ((mergedDrums[k].startTick / measureTicks) + 1) * measureTicks;
             int maxAllowedInBar = std::max(gridTicks, barEnd - mergedDrums[k].startTick);
+            int beatEnd = ((mergedDrums[k].startTick / 480) + 1) * 480;
+            int durToBeatEnd = std::min(beatEnd - mergedDrums[k].startTick, maxAllowedInBar);
             if (k + 1 < mergedDrums.size() && mergedDrums[k].voice == mergedDrums[k + 1].voice) {
                 int gapToNext = std::max(gridTicks, mergedDrums[k + 1].startTick - mergedDrums[k].startTick);
                 if (gapToNext <= 480) {
                     mergedDrums[k].durationTicks = std::min(gapToNext, maxAllowedInBar);
                 } else {
-                    int minPercDur = (mergedDrums[k].startTick % 480 == 0) ? 480 : 240;
-                    mergedDrums[k].durationTicks = std::min(std::max(mergedDrums[k].durationTicks, minPercDur), maxAllowedInBar);
+                    mergedDrums[k].durationTicks = std::max(gridTicks, durToBeatEnd);
                 }
             } else {
-                int minPercDur = (mergedDrums[k].startTick % 480 == 0) ? 480 : 240;
-                mergedDrums[k].durationTicks = std::min(std::max(mergedDrums[k].durationTicks, minPercDur), maxAllowedInBar);
+                mergedDrums[k].durationTicks = std::max(gridTicks, durToBeatEnd);
             }
         }
         for (auto& ch : mergedDrums) {
@@ -721,7 +721,9 @@ void MidiRecorder::writeToScore(
             }
 
             if (fullRestSeg && !hasAnyNoteInM) {
-                fullRestSeg->removeElement(trk);
+                if (EngravingItem* fr = fullRestSeg->element(trk)) {
+                    score->undoRemoveElement(fr);
+                }
             }
 
             int rem = targetInM - cur;
