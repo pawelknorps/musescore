@@ -22,6 +22,7 @@ StyledDialogView {
     property int tsDenom: 4
     property int gridIndex: 2
     property bool allowTriplets: false
+    property bool regroupRhythms: true
     property int latencyMs: 20
     property int bufSize: 0
     property int smpRate: 0
@@ -120,6 +121,18 @@ StyledDialogView {
             onClicked: { root.allowTriplets = !root.allowTriplets }
         }
 
+        CheckBox {
+            id: regroupCheck
+            Layout.fillWidth: true
+            checked: root.regroupRhythms
+            text: qsTrc("notation", "Regroup rhythms (fix beaming & ties)")
+            navigation.name: "RegroupCheckBox"
+            navigation.panel: navPanel
+            navigation.row: 3
+            navigation.accessible.name: text
+            onClicked: { root.regroupRhythms = !root.regroupRhythms }
+        }
+
         RowLayout {
             Layout.fillWidth: true
             spacing: 12
@@ -145,7 +158,7 @@ StyledDialogView {
                 measureUnitsSymbol: qsTrc("global", "ms")
                 navigation.name: "LatencyControl"
                 navigation.panel: navPanel
-                navigation.row: 3
+                navigation.row: 6
                 navigation.accessible.name: latencyLabel.text + " " + currentValue + " ms"
                 onValueEdited: function(newValue) { root.latencyMs = newValue }
             }
@@ -228,6 +241,7 @@ StyledDialogView {
                         gridIndex: root.gridIndex,
                         gridTicks: root.gridOptions[root.gridIndex].value,
                         allowTriplets: root.allowTriplets,
+                        regroupRhythms: root.regroupRhythms,
                         latencyMs: root.latencyMs,
                         splitIndex: root.splitIndex,
                         splitPitch: root.showSplitOption ? root.splitOptions[root.splitIndex].value : -1,

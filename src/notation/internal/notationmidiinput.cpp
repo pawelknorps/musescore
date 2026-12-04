@@ -782,6 +782,7 @@ void NotationMidiInput::stopRecording()
         }
         static int s_lastGridIndex = 2;
         static bool s_lastTriplets = false;
+        static bool s_lastRegroupRhythms = true;
         static int s_lastLatencyMs = -1;
         unsigned int bufSize = 0;
         unsigned int smpRate = 0;
@@ -816,6 +817,7 @@ void NotationMidiInput::stopRecording()
         req.tsDenom = startMeasure ? startMeasure->timesig().denominator() : 4;
         req.gridIndex = s_lastGridIndex;
         req.allowTriplets = s_lastTriplets;
+        req.regroupRhythms = s_lastRegroupRhythms;
         req.latencyMs = s_lastLatencyMs;
         req.bufSize = static_cast<int>(bufSize);
         req.smpRate = static_cast<int>(smpRate);
@@ -861,6 +863,7 @@ void NotationMidiInput::applyQuantizationResult(const QString& jsonResult)
 
     int gridTicks = 120;
     bool allowTriplets = false;
+    bool regroupRhythms = true;
     int latencyMs = 20;
     int splitPitch = -1;
     mu::engraving::VoiceSeparationMode voiceMode = mu::engraving::VoiceSeparationMode::AutoPolyphony;
@@ -870,6 +873,7 @@ void NotationMidiInput::applyQuantizationResult(const QString& jsonResult)
         QJsonObject obj = doc.object();
         gridTicks = obj.value("gridTicks").toInt(120);
         allowTriplets = obj.value("allowTriplets").toBool(false);
+        regroupRhythms = obj.value("regroupRhythms").toBool(true);
         latencyMs = obj.value("latencyMs").toInt(20);
         splitPitch = obj.value("splitPitch").toInt(-1);
         voiceMode = static_cast<mu::engraving::VoiceSeparationMode>(obj.value("voiceMode").toInt(0));
@@ -929,6 +933,26 @@ void NotationMidiInput::applyQuantizationResult(const QString& jsonResult)
         int maxRecordedEndTick = m_recordingStartTick + measureTicks;
         for (const auto& rn : compensatedNotes) {
             maxRecordedEndTick = std::max(maxRecordedEndTick, rn.startTick + rn.durationTicks);
+        }
+        if (regroupRhythms) {
+            Measure* firstM = sc->tick2measure(Fraction::fromTicks(m_recordingStartTick));
+            Segment* startSeg = firstM ? firstM->first(SegmentType::ChordRest) : nullptr;
+            Segment* endSeg = sc->tick2segment(Fraction::fromTicks(maxRecordedEndTick), true, SegmentType::ChordRest, false);
+            if (!endSeg && sc->lastMeasure()) {
+                endSeg = sc->lastMeasure()->last(SegmentType::ChordRest);
+            }
+            staff_idx_t stStart = staffIdx;
+            staff_idx_t stEnd = staffIdx + 1;
+            if (isGrandStaff && recPart && splitPitch >= 0) {
+                stStart = engraving::track2staff(recPart->startTrack());
+                stEnd = stStart + 2;
+            }
+            if (startSeg) {
+                sc->deselectAll();
+                sc->selection().setRange(startSeg, endSeg, stStart, stEnd);
+                sc->cmdResetNoteAndRestGroupings();
+                sc->deselectAll();
+            }
         }
         if (sc->nmeasures() > measuresBefore) {
             sc->setLayoutAll();

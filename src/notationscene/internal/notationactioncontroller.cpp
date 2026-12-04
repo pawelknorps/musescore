@@ -1094,6 +1094,7 @@ void NotationActionController::toggleMidiRealtimeRecord()
             query.addParam("tsDenom", muse::Val(req.tsDenom));
             query.addParam("gridIndex", muse::Val(req.gridIndex));
             query.addParam("allowTriplets", muse::Val(req.allowTriplets));
+            query.addParam("regroupRhythms", muse::Val(req.regroupRhythms));
             query.addParam("latencyMs", muse::Val(req.latencyMs));
             query.addParam("bufSize", muse::Val(req.bufSize));
             query.addParam("smpRate", muse::Val(req.smpRate));

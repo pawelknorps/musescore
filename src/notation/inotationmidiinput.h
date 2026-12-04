@@ -46,6 +46,7 @@ public:
         int tsDenom = 4;
         int gridIndex = 2;
         bool allowTriplets = false;
+        bool regroupRhythms = true;
         int latencyMs = 20;
         int bufSize = 0;
         int smpRate = 0;
