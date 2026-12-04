@@ -27,7 +27,7 @@ StyledDialogView {
     property int bufSize: 0
     property int smpRate: 0
     property bool showSplitOption: false
-    property int splitIndex: 5
+    property int splitIndex: 0
     property int voiceModeIndex: 1
 
     readonly property var gridOptions: [

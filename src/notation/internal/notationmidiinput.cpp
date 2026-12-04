@@ -808,7 +808,7 @@ void NotationMidiInput::stopRecording()
         Part* recPart = recStaffObj ? recStaffObj->part() : nullptr;
         const bool isPartMultiStaff = (recPart && recPart->nstaves() >= 2);
 
-        static int s_lastSplitIndex = 5; // C4 (60)
+        static int s_lastSplitIndex = 0; // No split (active staff only)
         static int s_lastVoiceModeIndex = 1;
         m_pendingMeasureTicks = measureTicks;
 

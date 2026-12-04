@@ -51,7 +51,7 @@ public:
         int bufSize = 0;
         int smpRate = 0;
         bool showSplitOption = false;
-        int splitIndex = 5;
+        int splitIndex = 0;
         int voiceModeIndex = 1;
     };
 
