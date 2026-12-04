@@ -934,7 +934,7 @@ void NotationMidiInput::applyQuantizationResult(const QString& jsonResult)
         for (const auto& rn : compensatedNotes) {
             maxRecordedEndTick = std::max(maxRecordedEndTick, rn.startTick + rn.durationTicks);
         }
-        if (regroupRhythms) {
+        if (regroupRhythms && m_notationInteraction) {
             Measure* firstM = sc->tick2measure(Fraction::fromTicks(m_recordingStartTick));
             Measure* lastRecM = sc->tick2measure(Fraction::fromTicks(std::max(m_recordingStartTick, maxRecordedEndTick - 1)));
             staff_idx_t stStart = staffIdx;
@@ -944,13 +944,21 @@ void NotationMidiInput::applyQuantizationResult(const QString& jsonResult)
                 stEnd = std::min(stStart + 1, sc->nstaves() > 0 ? sc->nstaves() - 1 : 0);
             }
             if (firstM && lastRecM && stStart <= stEnd && stEnd < sc->nstaves()) {
-                sc->startCmd(TranslatableString("undoableAction", "Regroup rhythms"));
-                sc->deselectAll();
-                sc->selection().setRangeTicks(firstM->tick(), lastRecM->endTick(), stStart, stEnd);
-                sc->selection().setState(SelState::RANGE);
-                sc->cmdResetNoteAndRestGroupings();
-                sc->deselectAll();
-                sc->endCmd();
+                EngravingItem* firstEl = nullptr;
+                for (Segment* s = firstM->first(SegmentType::ChordRest); s && !firstEl; s = s->next(SegmentType::ChordRest)) {
+                    firstEl = s->element(stStart * engraving::VOICES);
+                }
+                EngravingItem* lastEl = nullptr;
+                for (Segment* s = lastRecM->last(SegmentType::ChordRest); s && !lastEl; s = s->prev(SegmentType::ChordRest)) {
+                    lastEl = s->element(stEnd * engraving::VOICES);
+                }
+                if (firstEl && lastEl) {
+                    m_notationInteraction->clearSelection();
+                    m_notationInteraction->select({ firstEl }, SelectType::REPLACE, stStart);
+                    m_notationInteraction->select({ lastEl }, SelectType::RANGE, stEnd);
+                    m_notationInteraction->regroupNotesAndRests();
+                    m_notationInteraction->clearSelection();
+                }
             }
         }
         if (sc->nmeasures() > measuresBefore) {
