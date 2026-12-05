@@ -47,6 +47,8 @@ public:
         int gridIndex = 2;
         bool allowTriplets = false;
         bool regroupRhythms = true;
+        bool deSwing = false;
+        bool preserveVelocity = false;
         int latencyMs = 20;
         int bufSize = 0;
         int smpRate = 0;

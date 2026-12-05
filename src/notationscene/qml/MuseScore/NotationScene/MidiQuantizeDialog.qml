@@ -23,6 +23,8 @@ StyledDialogView {
     property int gridIndex: 2
     property bool allowTriplets: false
     property bool regroupRhythms: true
+    property bool deSwing: false
+    property bool preserveVelocity: false
     property int latencyMs: 20
     property int bufSize: 0
     property int smpRate: 0
@@ -132,6 +134,20 @@ StyledDialogView {
             navigation.accessible.name: text
             onClicked: { root.regroupRhythms = !root.regroupRhythms }
         }
+        CheckBox {
+            Layout.fillWidth: true
+            checked: root.deSwing
+            text: qsTrc("notation", "Swing input → straight notation")
+            navigation.panel: navPanel; navigation.row: 4
+            onClicked: { root.deSwing = !root.deSwing }
+        }
+        CheckBox {
+            Layout.fillWidth: true
+            checked: root.preserveVelocity
+            text: qsTrc("notation", "Preserve recorded MIDI velocity")
+            navigation.panel: navPanel; navigation.row: 5
+            onClicked: { root.preserveVelocity = !root.preserveVelocity }
+        }
 
         RowLayout {
             Layout.fillWidth: true
@@ -158,7 +174,7 @@ StyledDialogView {
                 measureUnitsSymbol: qsTrc("global", "ms")
                 navigation.name: "LatencyControl"
                 navigation.panel: navPanel
-                navigation.row: 6
+                navigation.row: 8
                 navigation.accessible.name: latencyLabel.text + " " + currentValue + " ms"
                 onValueEdited: function(newValue) { root.latencyMs = newValue }
             }
@@ -183,7 +199,7 @@ StyledDialogView {
                 currentIndex: root.splitIndex
                 navigation.name: "SplitDropdown"
                 navigation.panel: navPanel
-                navigation.row: 4
+                navigation.row: 6
                 navigation.accessible.name: splitLabel.text + " " + currentText
                 onActivated: function(index) {
                     root.splitIndex = index
@@ -210,7 +226,7 @@ StyledDialogView {
                 currentIndex: root.voiceModeIndex
                 navigation.name: "VoiceModeDropdown"
                 navigation.panel: navPanel
-                navigation.row: 5
+                navigation.row: 7
                 navigation.accessible.name: voiceLabel.text + " " + currentText
                 onActivated: function(index) {
                     root.voiceModeIndex = index
@@ -242,6 +258,8 @@ StyledDialogView {
                         gridTicks: root.gridOptions[root.gridIndex].value,
                         allowTriplets: root.allowTriplets,
                         regroupRhythms: root.regroupRhythms,
+                        deSwing: root.deSwing,
+                        preserveVelocity: root.preserveVelocity,
                         latencyMs: root.latencyMs,
                         splitIndex: root.splitIndex,
                         splitPitch: root.showSplitOption ? root.splitOptions[root.splitIndex].value : -1,

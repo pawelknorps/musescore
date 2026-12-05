@@ -48,6 +48,7 @@ struct QuantizedChord {
     int durationTicks = 0;
     int voice = 0;
     std::vector<int> pitches;
+    std::vector<int> velocities;
 
     int endTick() const { return startTick + durationTicks; }
 };
@@ -68,14 +69,16 @@ public:
         int measureTicks = 1920,
         bool allowTriplets = false,
         VoiceSeparationMode voiceMode = VoiceSeparationMode::AutoPolyphony,
-        bool isDrumStaff = false);
+        bool isDrumStaff = false,
+        bool deSwing = false);
 
     static void writeToScore(
         Score* score,
         staff_idx_t staffIdx,
         int recordingStartTick,
         const std::vector<QuantizedChord>& chords,
-        bool isDrumStaff = false);
+        bool isDrumStaff = false,
+        bool preserveVelocity = false);
 };
 
 } // namespace mu::engraving

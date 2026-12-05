@@ -751,6 +751,8 @@ namespace {
 int s_lastGridIndex = 2; // 1/16
 bool s_lastTriplets = false;
 bool s_lastRegroupRhythms = true;
+bool s_lastDeSwing = false;
+bool s_lastPreserveVelocity = false;
 int s_lastLatencyMs = -1; // auto-detected on first open
 int s_lastSplitIndex = 0; // No split (active staff only)
 int s_lastVoiceModeIndex = 1; // Chords only for pitched staves
@@ -822,6 +824,8 @@ void NotationMidiInput::stopRecording()
         req.gridIndex = s_lastGridIndex;
         req.allowTriplets = s_lastTriplets;
         req.regroupRhythms = s_lastRegroupRhythms;
+        req.deSwing = s_lastDeSwing;
+        req.preserveVelocity = s_lastPreserveVelocity;
         req.latencyMs = s_lastLatencyMs;
         req.bufSize = static_cast<int>(bufSize);
         req.smpRate = static_cast<int>(smpRate);
@@ -869,6 +873,8 @@ void NotationMidiInput::applyQuantizationResult(const QString& jsonResult)
     int gridTicks = 120;
     bool allowTriplets = false;
     bool regroupRhythms = true;
+    bool deSwing = false;
+    bool preserveVelocity = false;
     int latencyMs = 20;
     int splitPitch = -1;
     mu::engraving::VoiceSeparationMode voiceMode = mu::engraving::VoiceSeparationMode::AutoPolyphony;
@@ -882,6 +888,10 @@ void NotationMidiInput::applyQuantizationResult(const QString& jsonResult)
         allowTriplets = s_lastTriplets;
         s_lastRegroupRhythms = obj.value("regroupRhythms").toBool(s_lastRegroupRhythms);
         regroupRhythms = s_lastRegroupRhythms;
+        s_lastDeSwing = obj.value("deSwing").toBool(s_lastDeSwing);
+        deSwing = s_lastDeSwing;
+        s_lastPreserveVelocity = obj.value("preserveVelocity").toBool(s_lastPreserveVelocity);
+        preserveVelocity = s_lastPreserveVelocity;
         s_lastLatencyMs = obj.value("latencyMs").toInt(s_lastLatencyMs);
         latencyMs = s_lastLatencyMs;
         s_lastSplitIndex = obj.value("splitIndex").toInt(s_lastSplitIndex);
@@ -936,18 +946,18 @@ void NotationMidiInput::applyQuantizationResult(const QString& jsonResult)
             }
 
             if (!upperNotes.empty()) {
-                auto upperChords = mu::engraving::MidiRecorder::analyzeAndQuantize(upperNotes, gridTicks, measureTicks, allowTriplets, voiceMode);
-                mu::engraving::MidiRecorder::writeToScore(sc, upperStaffIdx, m_recordingStartTick, upperChords);
+                auto upperChords = mu::engraving::MidiRecorder::analyzeAndQuantize(upperNotes, gridTicks, measureTicks, allowTriplets, voiceMode, false, deSwing);
+                mu::engraving::MidiRecorder::writeToScore(sc, upperStaffIdx, m_recordingStartTick, upperChords, false, preserveVelocity);
             }
             if (!lowerNotes.empty()) {
-                auto lowerChords = mu::engraving::MidiRecorder::analyzeAndQuantize(lowerNotes, gridTicks, measureTicks, allowTriplets, voiceMode);
-                mu::engraving::MidiRecorder::writeToScore(sc, lowerStaffIdx, m_recordingStartTick, lowerChords);
+                auto lowerChords = mu::engraving::MidiRecorder::analyzeAndQuantize(lowerNotes, gridTicks, measureTicks, allowTriplets, voiceMode, false, deSwing);
+                mu::engraving::MidiRecorder::writeToScore(sc, lowerStaffIdx, m_recordingStartTick, lowerChords, false, preserveVelocity);
             }
         } else {
             const bool isDrumStaff = (recStaffObj && recStaffObj->isDrumStaff(Fraction::fromTicks(m_recordingStartTick)));
             std::vector<mu::engraving::QuantizedChord> chords =
-                mu::engraving::MidiRecorder::analyzeAndQuantize(compensatedNotes, gridTicks, measureTicks, allowTriplets, voiceMode, isDrumStaff);
-            mu::engraving::MidiRecorder::writeToScore(sc, staffIdx, m_recordingStartTick, chords, isDrumStaff);
+                mu::engraving::MidiRecorder::analyzeAndQuantize(compensatedNotes, gridTicks, measureTicks, allowTriplets, voiceMode, isDrumStaff, deSwing);
+            mu::engraving::MidiRecorder::writeToScore(sc, staffIdx, m_recordingStartTick, chords, isDrumStaff, preserveVelocity);
         }
         size_t measuresBefore = sc->nmeasures();
         int maxRecordedEndTick = m_recordingStartTick + measureTicks;

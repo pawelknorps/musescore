@@ -45,7 +45,8 @@ std::vector<QuantizedChord> MidiRecorder::analyzeAndQuantize(
     int measureTicks,
     bool allowTriplets,
     VoiceSeparationMode voiceMode,
-    bool isDrumStaff)
+    bool isDrumStaff,
+    bool deSwing)
 {
     std::vector<QuantizedChord> result;
     if (rawNotes.empty() || gridTicks <= 0) {
@@ -54,12 +55,32 @@ std::vector<QuantizedChord> MidiRecorder::analyzeAndQuantize(
 
     struct QuantizedSingleNote {
         int pitch;
+        int velocity;
         int startTick;
         int durationTicks;
     };
 
     // Pre-cluster raw onset times within chord tolerance (45 ticks ~ 23 ms at 120 BPM)
     std::vector<RecordedNote> clusteredNotes = rawNotes;
+    if (deSwing) {
+        const int swingPeriod = 480; // Standard eighth-note swing matching MuseScore's Swing style
+        const int halfPeriod = swingPeriod / 2;
+        const int swingSplit = (swingPeriod * 2) / 3;
+        auto unswingTick = [&](int t) -> int {
+            if (t <= 0) return 0;
+            int b = (t / swingPeriod) * swingPeriod;
+            int off = t - b;
+            return (off <= swingSplit)
+                ? b + static_cast<int>(std::round(static_cast<double>(off) * halfPeriod / swingSplit))
+                : b + halfPeriod + static_cast<int>(std::round(static_cast<double>(off - swingSplit) * halfPeriod / (swingPeriod - swingSplit)));
+        };
+        for (auto& rn : clusteredNotes) {
+            int s = unswingTick(rn.startTick);
+            int e = unswingTick(rn.startTick + rn.durationTicks);
+            rn.startTick = s;
+            rn.durationTicks = std::max(gridTicks, e - s);
+        }
+    }
     std::sort(clusteredNotes.begin(), clusteredNotes.end(), [](const RecordedNote& a, const RecordedNote& b) {
         return a.startTick < b.startTick;
     });
@@ -157,12 +178,12 @@ std::vector<QuantizedChord> MidiRecorder::analyzeAndQuantize(
     for (size_t k = 0; k < clusteredNotes.size(); ++k) {
         const auto& rn = clusteredNotes[k];
         if (isTripletNote[k]) {
-            qNotes.push_back({ rn.pitch, forcedStart[k], forcedDur[k] });
+            qNotes.push_back({ rn.pitch, rn.velocity, forcedStart[k], forcedDur[k] });
         } else {
             int qStart = std::max(0, static_cast<int>(std::round(static_cast<double>(rn.startTick) / gridTicks)) * gridTicks);
             int qDur = std::max(gridTicks, static_cast<int>(std::round(static_cast<double>(rn.durationTicks) / gridTicks)) * gridTicks);
             qDur = cleanDuration(qDur);
-            qNotes.push_back({ rn.pitch, qStart, qDur });
+            qNotes.push_back({ rn.pitch, rn.velocity, qStart, qDur });
         }
     }
 
@@ -221,6 +242,7 @@ std::vector<QuantizedChord> MidiRecorder::analyzeAndQuantize(
             for (size_t k = idx; k < endIdx; ++k) {
                 if (std::find(ch.pitches.begin(), ch.pitches.end(), qNotes[k].pitch) == ch.pitches.end()) {
                     ch.pitches.push_back(qNotes[k].pitch);
+                    ch.velocities.push_back(qNotes[k].velocity);
                 }
             }
             groupedChords.push_back(ch);
@@ -232,6 +254,7 @@ std::vector<QuantizedChord> MidiRecorder::analyzeAndQuantize(
                     if (std::find(groupedChords.back().pitches.begin(), groupedChords.back().pitches.end(), qNotes[k].pitch)
                         == groupedChords.back().pitches.end()) {
                         groupedChords.back().pitches.push_back(qNotes[k].pitch);
+                        groupedChords.back().velocities.push_back(qNotes[k].velocity);
                     }
                 } else {
                     QuantizedChord ch;
@@ -676,7 +699,8 @@ void MidiRecorder::writeToScore(
     staff_idx_t staffIdx,
     int recordingStartTick,
     const std::vector<QuantizedChord>& chords,
-    bool isDrumStaff)
+    bool isDrumStaff,
+    bool preserveVelocity)
 {
     if (!score || chords.empty()) {
         return;
@@ -976,6 +1000,18 @@ void MidiRecorder::writeToScore(
             }
             score->setNoteRest(seg, track, nv0, Fraction::fromTicks(safeDuration), stemDir);
 
+            if (preserveVelocity && !ch.velocities.empty()) {
+                if (Segment* baseSeg = score->tick2segment(Fraction::fromTicks(ch.startTick), false, SegmentType::ChordRest)) {
+                    if (EngravingItem* baseEl = baseSeg->element(track); baseEl && baseEl->isChord()) {
+                        Note* n0 = toChord(baseEl)->upNote();
+                        int vel0 = std::clamp(ch.velocities[0], 1, 127);
+                        while (n0) {
+                            n0->setUserVelocity(vel0);
+                            n0 = (n0->tieFor() && n0->tieFor()->endNote()) ? n0->tieFor()->endNote() : nullptr;
+                        }
+                    }
+                }
+            }
             // If chord has multiple notes, add remaining pitches to the created Chord element
             // AND propagate them across any tied chords spanning barlines!
             if (ch.pitches.size() > 1) {
@@ -998,6 +1034,7 @@ void MidiRecorder::writeToScore(
                             Note* prevAddedNote = nullptr;
                             for (Chord* c : tiedChords) {
                                 Note* added = score->addNote(c, nv);
+                                if (added && preserveVelocity && i < ch.velocities.size()) added->setUserVelocity(std::clamp(ch.velocities[i], 1, 127));
                                 if (prevAddedNote && added) {
                                     Tie* tie = Factory::createTie(prevAddedNote);
                                     tie->setStartNote(prevAddedNote);
