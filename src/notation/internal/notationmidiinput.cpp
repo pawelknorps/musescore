@@ -1,5 +1,6 @@
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QTimer>
 /*
  * SPDX-License-Identifier: GPL-3.0-only
  * MuseScore-Studio-CLA-applies
@@ -733,6 +734,19 @@ void NotationMidiInput::armRecording()
                 }
             }
         }
+        if (m_recordState == RecordingModeState::Recording) {
+            if (Score* curSc = score()) {
+                if (Measure* lastM = curSc->lastMeasure()) {
+                    if (static_cast<int>(tick) >= lastM->endTick().ticks() - 15) {
+                        QTimer::singleShot(0, [this]() {
+                            if (m_recordState != RecordingModeState::Inactive) {
+                                stopRecording();
+                            }
+                        });
+                    }
+                }
+            }
+        }
         m_lastPlaybackSecs = curSecs;
     }, Asyncable::Mode::SetReplace);
 
@@ -742,7 +756,11 @@ void NotationMidiInput::armRecording()
 
     playbackController()->isPlayingChanged().onNotify(this, [this]() {
         if (!playbackController()->isPlaying() && m_recordState != RecordingModeState::Inactive) {
-            stopRecording();
+            QTimer::singleShot(0, [this]() {
+                if (m_recordState != RecordingModeState::Inactive) {
+                    stopRecording();
+                }
+            });
         }
     }, Asyncable::Mode::SetReplace);
 }
@@ -753,6 +771,7 @@ bool s_lastTriplets = false;
 bool s_lastRegroupRhythms = true;
 bool s_lastDeSwing = false;
 bool s_lastPreserveVelocity = false;
+bool s_lastGenerateDynamics = false;
 int s_lastLatencyMs = -1; // auto-detected on first open
 int s_lastSplitIndex = 0; // No split (active staff only)
 int s_lastVoiceModeIndex = 1; // Chords only for pitched staves
@@ -826,6 +845,7 @@ void NotationMidiInput::stopRecording()
         req.regroupRhythms = s_lastRegroupRhythms;
         req.deSwing = s_lastDeSwing;
         req.preserveVelocity = s_lastPreserveVelocity;
+        req.generateDynamics = s_lastGenerateDynamics;
         req.latencyMs = s_lastLatencyMs;
         req.bufSize = static_cast<int>(bufSize);
         req.smpRate = static_cast<int>(smpRate);
@@ -875,6 +895,7 @@ void NotationMidiInput::applyQuantizationResult(const QString& jsonResult)
     bool regroupRhythms = true;
     bool deSwing = false;
     bool preserveVelocity = false;
+    bool generateDynamics = false;
     int latencyMs = 20;
     int splitPitch = -1;
     mu::engraving::VoiceSeparationMode voiceMode = mu::engraving::VoiceSeparationMode::AutoPolyphony;
@@ -892,6 +913,8 @@ void NotationMidiInput::applyQuantizationResult(const QString& jsonResult)
         deSwing = s_lastDeSwing;
         s_lastPreserveVelocity = obj.value("preserveVelocity").toBool(s_lastPreserveVelocity);
         preserveVelocity = s_lastPreserveVelocity;
+        s_lastGenerateDynamics = obj.value("generateDynamics").toBool(s_lastGenerateDynamics);
+        generateDynamics = s_lastGenerateDynamics;
         s_lastLatencyMs = obj.value("latencyMs").toInt(s_lastLatencyMs);
         latencyMs = s_lastLatencyMs;
         s_lastSplitIndex = obj.value("splitIndex").toInt(s_lastSplitIndex);
@@ -947,49 +970,22 @@ void NotationMidiInput::applyQuantizationResult(const QString& jsonResult)
 
             if (!upperNotes.empty()) {
                 auto upperChords = mu::engraving::MidiRecorder::analyzeAndQuantize(upperNotes, gridTicks, measureTicks, allowTriplets, voiceMode, false, deSwing);
-                mu::engraving::MidiRecorder::writeToScore(sc, upperStaffIdx, m_recordingStartTick, upperChords, false, preserveVelocity);
+                mu::engraving::MidiRecorder::writeToScore(sc, upperStaffIdx, m_recordingStartTick, upperChords, false, preserveVelocity, generateDynamics);
             }
             if (!lowerNotes.empty()) {
                 auto lowerChords = mu::engraving::MidiRecorder::analyzeAndQuantize(lowerNotes, gridTicks, measureTicks, allowTriplets, voiceMode, false, deSwing);
-                mu::engraving::MidiRecorder::writeToScore(sc, lowerStaffIdx, m_recordingStartTick, lowerChords, false, preserveVelocity);
+                mu::engraving::MidiRecorder::writeToScore(sc, lowerStaffIdx, m_recordingStartTick, lowerChords, false, preserveVelocity, false);
             }
         } else {
             const bool isDrumStaff = (recStaffObj && recStaffObj->isDrumStaff(Fraction::fromTicks(m_recordingStartTick)));
             std::vector<mu::engraving::QuantizedChord> chords =
                 mu::engraving::MidiRecorder::analyzeAndQuantize(compensatedNotes, gridTicks, measureTicks, allowTriplets, voiceMode, isDrumStaff, deSwing);
-            mu::engraving::MidiRecorder::writeToScore(sc, staffIdx, m_recordingStartTick, chords, isDrumStaff, preserveVelocity);
+            mu::engraving::MidiRecorder::writeToScore(sc, staffIdx, m_recordingStartTick, chords, isDrumStaff, preserveVelocity, generateDynamics);
         }
         size_t measuresBefore = sc->nmeasures();
         int maxRecordedEndTick = m_recordingStartTick + measureTicks;
         for (const auto& rn : compensatedNotes) {
             maxRecordedEndTick = std::max(maxRecordedEndTick, rn.startTick + rn.durationTicks);
-        }
-        if (regroupRhythms && m_notationInteraction) {
-            Measure* firstM = sc->tick2measure(Fraction::fromTicks(m_recordingStartTick));
-            Measure* lastRecM = sc->tick2measure(Fraction::fromTicks(std::max(m_recordingStartTick, maxRecordedEndTick - 1)));
-            staff_idx_t stStart = staffIdx;
-            staff_idx_t stEnd = staffIdx;
-            if (isGrandStaff && recPart && splitPitch >= 0) {
-                stStart = engraving::track2staff(recPart->startTrack());
-                stEnd = std::min(stStart + 1, sc->nstaves() > 0 ? sc->nstaves() - 1 : 0);
-            }
-            if (firstM && lastRecM && stStart <= stEnd && stEnd < sc->nstaves()) {
-                EngravingItem* firstEl = nullptr;
-                for (Segment* s = firstM->first(SegmentType::ChordRest); s && !firstEl; s = s->next(SegmentType::ChordRest)) {
-                    firstEl = s->element(stStart * engraving::VOICES);
-                }
-                EngravingItem* lastEl = nullptr;
-                for (Segment* s = lastRecM->last(SegmentType::ChordRest); s && !lastEl; s = s->prev(SegmentType::ChordRest)) {
-                    lastEl = s->element(stEnd * engraving::VOICES);
-                }
-                if (firstEl && lastEl) {
-                    m_notationInteraction->clearSelection();
-                    m_notationInteraction->select({ firstEl }, SelectType::REPLACE, stStart);
-                    m_notationInteraction->select({ lastEl }, SelectType::RANGE, stEnd);
-                    sc->cmdResetNoteAndRestGroupings();
-                    m_notationInteraction->clearSelection();
-                }
-            }
         }
 
         sc->endCmd();

@@ -78,7 +78,8 @@ public:
         int recordingStartTick,
         const std::vector<QuantizedChord>& chords,
         bool isDrumStaff = false,
-        bool preserveVelocity = false);
+        bool preserveVelocity = false,
+        bool generateDynamics = false);
 };
 
 } // namespace mu::engraving

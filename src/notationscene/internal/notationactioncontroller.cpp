@@ -1097,6 +1097,7 @@ void NotationActionController::toggleMidiRealtimeRecord()
             query.addParam("regroupRhythms", muse::Val(req.regroupRhythms));
             query.addParam("deSwing", muse::Val(req.deSwing));
             query.addParam("preserveVelocity", muse::Val(req.preserveVelocity));
+            query.addParam("generateDynamics", muse::Val(req.generateDynamics));
             query.addParam("latencyMs", muse::Val(req.latencyMs));
             query.addParam("bufSize", muse::Val(req.bufSize));
             query.addParam("smpRate", muse::Val(req.smpRate));

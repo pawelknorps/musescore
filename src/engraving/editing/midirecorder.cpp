@@ -25,6 +25,8 @@
  */
 
 #include "midirecorder.h"
+#include "dom/dynamic.h"
+#include "dom/articulation.h"
 
 #include <cmath>
 
@@ -700,7 +702,8 @@ void MidiRecorder::writeToScore(
     int recordingStartTick,
     const std::vector<QuantizedChord>& chords,
     bool isDrumStaff,
-    bool preserveVelocity)
+    bool preserveVelocity,
+    bool generateDynamics)
 {
     if (!score || chords.empty()) {
         return;
@@ -743,13 +746,19 @@ void MidiRecorder::writeToScore(
 
             if (cur == mStart && targetInM == mEnd) {
                 if (!hasAnyRestInM && !hasAnyNoteInM) {
-                    score->setRest(curM->tick(), trk, curM->ticks(), false, nullptr, true);
+                    if (Segment* rSeg = curM->getSegment(SegmentType::ChordRest, curM->tick())) {
+                        Rest* r = Factory::createRest(rSeg, TDuration(DurationType::V_MEASURE));
+                        r->setTicks(curM->ticks());
+                        r->setTrack(trk);
+                        r->setParent(rSeg);
+                        score->undoAddElement(r);
+                    }
                 }
                 cur = mEnd;
                 continue;
             }
 
-            if (fullRestSeg && !hasAnyNoteInM) {
+            if (fullRestSeg) {
                 if (EngravingItem* fr = fullRestSeg->element(trk)) {
                     score->undoRemoveElement(fr);
                 }
@@ -788,21 +797,21 @@ void MidiRecorder::writeToScore(
                     int sTick = s->tick().ticks();
                     if (sTick >= pos && sTick < pos + step) {
                         if (EngravingItem* oldEl = s->element(trk); oldEl && oldEl->isRest()) {
-                            s->removeElement(trk);
+                            score->undoRemoveElement(oldEl);
                         }
                     }
                 }
                 Segment* restSeg = curM->getSegment(SegmentType::ChordRest, Fraction::fromTicks(pos));
                 if (restSeg) {
-                    if (restSeg->element(trk)) {
-                        restSeg->removeElement(trk);
+                    if (EngravingItem* remEl = restSeg->element(trk)) {
+                        score->undoRemoveElement(remEl);
                     }
                     Fraction stepFrac = Fraction::fromTicks(step);
                     Rest* r = Factory::createRest(restSeg, TDuration(stepFrac));
                     r->setTicks(stepFrac);
                     r->setTrack(trk);
                     r->setParent(restSeg);
-                    restSeg->add(r);
+                    score->undoAddElement(r);
                 }
                 pos += step;
                 rem -= step;
@@ -888,6 +897,16 @@ void MidiRecorder::writeToScore(
                     currentTick = beatStart;
                 }
 
+                if (Measure* tripM = score->tick2measure(Fraction::fromTicks(beatStart))) {
+                    for (Segment* s = tripM->first(SegmentType::ChordRest); s; s = s->next(SegmentType::ChordRest)) {
+                        if (EngravingItem* oldEl = s->element(track); oldEl && oldEl->isRest()) {
+                            Rest* r = toRest(oldEl);
+                            if (r->isFullMeasureRest() || r->durationType() == DurationType::V_MEASURE) {
+                                score->undoRemoveElement(oldEl);
+                            }
+                        }
+                    }
+                }
                 Rest* qRest = score->setRest(Fraction::fromTicks(beatStart), track, Fraction(1, 4), false, nullptr, false);
                 if (qRest) {
                     Tuplet* tuplet = score->addTuplet(qRest, Fraction(3, 2), TupletNumberType::SHOW_NUMBER, TupletBracketType::AUTO_BRACKET);
@@ -909,49 +928,23 @@ void MidiRecorder::writeToScore(
                             }
                         }
 
-                        // Remove default tuplet rests and populate 3 clean slots at exact offsets +0, +160, +320
+                        // Populate occupied slots using official undo-aware setNoteRest / addNote
                         std::vector<DurationElement*> initEls = tuplet->elements();
-                        for (DurationElement* de : initEls) {
-                            tuplet->remove(de);
-                            if (de && de->isChordRest()) {
-                                ChordRest* cr = toChordRest(de);
-                                if (cr->segment()) {
-                                    cr->segment()->removeElement(track);
+                        for (int s = 0; s < 3 && s < static_cast<int>(initEls.size()); ++s) {
+                            if (slotChords.at(s) && !slotChords.at(s)->pitches.empty() && initEls[s] && initEls[s]->isChordRest()) {
+                                Segment* slotSeg = toChordRest(initEls[s])->segment();
+                                if (!slotSeg) continue;
+                                NoteVal nv0 = score->noteVal(slotChords.at(s)->pitches[0], staffIdx, true);
+                                score->setNoteRest(slotSeg, track, nv0, Fraction(1, 8), DirectionV::AUTO);
+                                if (slotChords.at(s)->pitches.size() > 1) {
+                                    if (EngravingItem* el = slotSeg->element(track); el && el->isChord()) {
+                                        Chord* c = toChord(el);
+                                        for (size_t pi = 1; pi < slotChords.at(s)->pitches.size(); ++pi) {
+                                            NoteVal nv = score->noteVal(slotChords.at(s)->pitches[pi], staffIdx, true);
+                                            score->addNote(c, nv);
+                                        }
+                                    }
                                 }
-                            }
-                        }
-
-                        Measure* m = score->tick2measure(Fraction::fromTicks(beatStart));
-                        for (int s = 0; s < 3; ++s) {
-                            Fraction slotTick = Fraction::fromTicks(beatStart + s * 160);
-                            Segment* slotSeg = m ? m->getSegment(SegmentType::ChordRest, slotTick) : nullptr;
-                            if (!slotSeg) continue;
-
-                            if (slotChords.at(s) && !slotChords.at(s)->pitches.empty()) {
-                                Chord* chord = Factory::createChord(slotSeg);
-                                chord->setTrack(track);
-                                chord->setDurationType(DurationType::V_EIGHTH);
-                                chord->setTicks(Fraction(1, 8));
-                                chord->setTuplet(tuplet);
-                                chord->setParent(slotSeg);
-                                for (int pitch : slotChords.at(s)->pitches) {
-                                    NoteVal nv = score->noteVal(pitch, staffIdx, true);
-                                    Note* note = Factory::createNote(chord);
-                                    note->setParent(chord);
-                                    note->setTrack(track);
-                                    note->setNval(nv);
-                                    chord->add(note);
-                                }
-                                slotSeg->add(chord);
-                                tuplet->add(chord);
-                            } else {
-                                Rest* rest = Factory::createRest(slotSeg, TDuration(DurationType::V_EIGHTH));
-                                rest->setTrack(track);
-                                rest->setTicks(Fraction(1, 8));
-                                rest->setTuplet(tuplet);
-                                rest->setParent(slotSeg);
-                                slotSeg->add(rest);
-                                tuplet->add(rest);
                             }
                         }
                     }
@@ -986,8 +979,10 @@ void MidiRecorder::writeToScore(
             if (noteM) {
                 for (Segment* s = noteM->first(SegmentType::ChordRest); s; s = s->next(SegmentType::ChordRest)) {
                     int sTick = s->tick().ticks();
-                    if (sTick >= ch.startTick && sTick < ch.startTick + safeDuration) {
-                        if (EngravingItem* oldEl = s->element(track); oldEl && oldEl->isRest()) {
+                    if (EngravingItem* oldEl = s->element(track); oldEl && oldEl->isRest()) {
+                        Rest* r = toRest(oldEl);
+                        bool isFullBarRest = r->isFullMeasureRest() || r->durationType() == DurationType::V_MEASURE;
+                        if (isFullBarRest || (sTick >= ch.startTick && sTick < ch.startTick + safeDuration)) {
                             score->undoRemoveElement(oldEl);
                         }
                     }
@@ -1063,31 +1058,106 @@ void MidiRecorder::writeToScore(
         }
     }
 
-    // Convert empty measures within the recorded range into clean whole-measure rests
-    Measure* startM = score->tick2measure(Fraction::fromTicks(recordingStartTick));
-    int maxEndTick = recordingStartTick;
-    for (const auto& c : chords) {
-        maxEndTick = std::max(maxEndTick, c.endTick());
-    }
-    Measure* endM = score->tick2measure(Fraction::fromTicks(std::max(recordingStartTick, maxEndTick - 1)));
-    const track_idx_t mainTrack = staffIdx * VOICES;
-    for (Measure* m = startM; m; m = m->nextMeasure()) {
-        bool hasChord = false;
-        int restTicks = 0;
+
+
+    // Ensure no measure in the score has 0 duration in Voice 1
+    const track_idx_t mainTrk = staffIdx * VOICES;
+    for (Measure* m = score->firstMeasure(); m; m = m->nextMeasure()) {
+        bool hasAnyEl = false;
         for (Segment* s = m->first(SegmentType::ChordRest); s; s = s->next(SegmentType::ChordRest)) {
-            EngravingItem* el = s->element(mainTrack);
-            if (!el) continue;
-            if (el->isChord()) {
-                hasChord = true;
+            if (s->element(mainTrk)) {
+                hasAnyEl = true;
                 break;
-            } else if (el->isRest()) {
-                restTicks += toRest(el)->actualTicks().ticks();
             }
         }
-        if (!hasChord && restTicks > 0) {
-            score->setRest(m->tick(), mainTrack, m->ticks(), false, nullptr, true);
+        if (!hasAnyEl) {
+            if (Segment* rSeg = m->getSegment(SegmentType::ChordRest, m->tick())) {
+                Rest* r = Factory::createRest(rSeg, TDuration(DurationType::V_MEASURE));
+                r->setTicks(m->ticks());
+                r->setTrack(mainTrk);
+                r->setParent(rSeg);
+                score->undoAddElement(r);
+            }
         }
-        if (m == endM) break;
+    }
+
+    if (generateDynamics && !chords.empty()) {
+        std::vector<QuantizedChord> sortedAll = chords;
+        std::sort(sortedAll.begin(), sortedAll.end(), [](const QuantizedChord& a, const QuantizedChord& b) {
+            return a.startTick < b.startTick;
+        });
+        std::vector<std::pair<int, int>> timelineVel;
+        for (const auto& c : sortedAll) {
+            if (c.velocities.empty()) continue;
+            int maxV = *std::max_element(c.velocities.begin(), c.velocities.end());
+            if (!timelineVel.empty() && timelineVel.back().first == c.startTick) {
+                timelineVel.back().second = std::max(timelineVel.back().second, maxV);
+            } else {
+                timelineVel.push_back({ c.startTick, maxV });
+            }
+        }
+        auto velToDyn = [](int v) -> DynamicType {
+            if (v <= 58) return DynamicType::P;
+            if (v <= 98) return DynamicType::MF;
+            return DynamicType::F;
+        };
+        if (!timelineVel.empty()) {
+            // Estimate initial phrase background level from the lower-middle of the first up to 4 notes
+            // so an accented opening note(s) gets an accent (>) over the true phrase dynamic (e.g., p)
+            std::vector<int> initVels;
+            for (size_t k = 0; k < std::min<size_t>(4, timelineVel.size()); ++k) {
+                initVels.push_back(timelineVel[k].second);
+            }
+            std::sort(initVels.begin(), initVels.end());
+            int baselineVel = (initVels.size() >= 3) ? initVels[1] : initVels[0];
+            DynamicType currentDyn = velToDyn(baselineVel);
+            auto addDynAtTick = [&](int tick, DynamicType dt) {
+                Segment* s = score->tick2segment(Fraction::fromTicks(tick), false, SegmentType::ChordRest);
+                if (!s) return;
+                Dynamic* dyn = Factory::createDynamic(s);
+                dyn->setDynamicType(dt);
+                dyn->setXmlText(Dynamic::dynamicText(dt));
+                dyn->setTrack(staffIdx * VOICES);
+                dyn->setParent(s);
+                score->undoAddElement(dyn);
+            };
+            auto addAccentAtTick = [&](int tick) {
+                Segment* s = score->tick2segment(Fraction::fromTicks(tick), false, SegmentType::ChordRest);
+                if (!s) return;
+                for (int vIdx = 0; vIdx < static_cast<int>(VOICES); ++vIdx) {
+                    EngravingItem* el = s->element(staffIdx * VOICES + vIdx);
+                    if (el && el->isChord()) {
+                        Chord* cr = toChord(el);
+                        Articulation* art = Factory::createArticulation(cr);
+                        art->setSymId(SymId::articAccentAbove);
+                        art->setTrack(cr->track());
+                        art->setParent(cr);
+                        score->undoAddElement(art);
+                        break;
+                    }
+                }
+            };
+            addDynAtTick(timelineVel[0].first, currentDyn);
+            for (size_t i = 0; i < timelineVel.size(); ++i) {
+                int v = timelineVel[i].second;
+                int diff = v - baselineVel;
+                if (std::abs(diff) <= 28) continue;
+                DynamicType candidateDyn = velToDyn(v);
+                // Require at least 3 consecutive notes in the new dynamic zone to change phrase dynamics;
+                // otherwise treat isolated loud hits as accents (>) and ignore isolated ghost notes
+                bool sustainedChange = (candidateDyn != currentDyn)
+                    && (i + 2 < timelineVel.size())
+                    && (velToDyn(timelineVel[i + 1].second) == candidateDyn)
+                    && (velToDyn(timelineVel[i + 2].second) == candidateDyn);
+                if (sustainedChange) {
+                    currentDyn = candidateDyn;
+                    baselineVel = v;
+                    addDynAtTick(timelineVel[i].first, currentDyn);
+                } else if (diff > 28) {
+                    addAccentAtTick(timelineVel[i].first);
+                }
+            }
+        }
     }
 
 }

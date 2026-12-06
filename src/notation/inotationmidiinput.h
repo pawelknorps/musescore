@@ -49,6 +49,7 @@ public:
         bool regroupRhythms = true;
         bool deSwing = false;
         bool preserveVelocity = false;
+        bool generateDynamics = false;
         int latencyMs = 20;
         int bufSize = 0;
         int smpRate = 0;

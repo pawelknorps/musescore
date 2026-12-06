@@ -21,6 +21,8 @@ An experimental fork of **MuseScore Studio 4.7** introducing true **real-time MI
   - Perform with a natural swing feel while recording into a score with *Swing* enabled; maps swung beat timing (`~67%` triplet feel) back to clean straight eighth/sixteenth notation on the staff while playback applies the score's swing.
 - **Preserve Recorded MIDI Velocity (Optional):**
   - Optionally retains per-note incoming MIDI `velocity` (`1–127`) on created `Note` elements for SoundFont playback and DAW MIDI export.
+- **Smart Dynamics & Accents from Velocity (Optional):**
+  - Automatically places clean phrase dynamics (**`p`**, **`mf`**, **`f`**) using phrase-background estimation and 3-note stability, while marking isolated loud hits (including accented phrase openings) with articulation accents (**`>`**) — ideal for **Muse Sounds** playback.
 - **Dedicated 2-Voice Drumkit Separation:**
   - Automatically defaults to **Auto polyphony** on drum staves: cymbals & hi-hats are placed in **Voice 1** (stems up), while kick, snare, toms, and pedal hi-hat go into **Voice 2** (stems down), with percussive note durations snapped to clean beat-aligned binary values (`1/16`, `1/8`, `1/4`).
 - **Multi-Voice & Overdub Modes:**
@@ -29,6 +31,14 @@ An experimental fork of **MuseScore Studio 4.7** introducing true **real-time MI
   - Optional configurable split point (`No split (active staff only)` by default, or `C3`–`C5`) for two-hand piano recording, automatic audio buffer latency detection, automatic **Regroup rhythms** (clean beaming & ties across beats), and single-step atomic **`Ctrl + Z`** Undo.
 
 ---
+
+---
+
+## 🛠️ Recent Fixes & Improvements (`v4.7.7-realtime-stable`)
+
+- **Fixed macOS crash at score end:** Recording now safely auto-stops just before the end of the last measure and defers quantization dialog opening out of the audio/playback callback thread.
+- **Fixed `Undo` / `Redo` (`Ctrl+Z` / `Ctrl+Y`) with triplets & empty measures:** All tuplet slots and measure rests now use full undo-aware engraving commands, eliminating duplicate rests on `Undo` and missing notes on `Redo`.
+- **Added optional Smart Dynamics (`p` / `mf` / `f`) & Accents (`>`)** plus **Swing input → straight notation** and **Preserve recorded MIDI velocity**.
 
 ## 🎹 Quick Start
 
