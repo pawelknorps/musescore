@@ -1,4 +1,4 @@
-# MuseScore Studio 4.7 — Real-Time MIDI Recording Fork
+# MuseScore Realtime 4.7 — Real-Time MIDI Recording Fork
 
 An experimental fork of **MuseScore Studio 4.7** introducing true **real-time MIDI recording** directly onto the score with intelligent post-recording quantization, polyphonic voice separation, drumkit voicing, and swing-to-straight notation conversion.
 
