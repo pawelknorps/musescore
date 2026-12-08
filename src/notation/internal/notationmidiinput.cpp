@@ -211,7 +211,17 @@ void NotationMidiInput::doProcessEvents()
         }
 
         const std::vector<const EngravingItem*> elements(notesOn.begin(), notesOn.end());
-        playbackController()->playElements(elements, makeNoteOnParams(useDurationAndVelocity), true);
+        auto playParams = makeNoteOnParams(useDurationAndVelocity);
+        playbackController()->playElements(elements, playParams, true);
+
+        if (isNoteInput && useDurationAndVelocity) {
+            // The MIDI velocity is only needed to render the note-on event above.
+            // Don't keep it in the score: otherwise it is copied to new notes
+            // when the held note gets tied/regrouped in real-time input (see #35745)
+            for (const Note* note : notesOn) {
+                const_cast<Note*>(note)->setUserVelocity(0);
+            }
+        }
         m_notesReceivedChannel.send(notesOn);
     }
 
