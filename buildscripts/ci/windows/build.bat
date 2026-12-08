@@ -69,6 +69,10 @@ SET MUSESCORE_RUN_WINDEPLOYQT="ON"
 
 CALL ninja_build.bat -t installrelwithdebinfo || exit \b 1
 
+for %%f in ("%INSTALL_DIR%\bin\*.exe") do (
+    windeployqt --qmldir . --no-compiler-runtime "%%f"
+)
+
 bash ./buildscripts/ci/tools/make_release_channel_env.sh -c %MUSE_APP_BUILD_MODE%
 bash ./buildscripts/ci/tools/make_version_env.sh %BUILD_NUMBER%
 bash ./buildscripts/ci/tools/make_branch_env.sh
