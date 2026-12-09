@@ -82,3 +82,43 @@ Parked behind, in order: Link Audio verification, the Pass A merge (`c28d50d595`
 `src/framework/midi`, normalising `tick_t` to `steady_clock` µs at the platform boundary), and the
 first signed macOS build. Phase 4 ordering in [`ROADMAP.md`](ROADMAP.md) applies: ship the
 capture→edit loop first.
+
+## UACC (CC32) as the first target
+
+External documentation, unverified in this repo: three Spitfire Kontakt libraries (Symphony Orchestra,
+Bernard Herrmann Composer Toolkit, Hans Zimmer Percussion Professional) implement **UACC v2** on **CC32**.
+
+1. **Why it simplifies Slice 1.** One articulation → CC32 map covers the template: no keyswitch note
+   table, no low-bass/percussion pitch collision (`sortNoteOnEventsByPitch`), no pulse tracking.
+2. **Artikulacja → CC32.** *Spitfire's published UACC numbering, not verified against the libraries
+   in this repo:*
+
+   | articulation | CC32 |
+   |---|---|
+   | ord./arco | 1 |
+   | legato | 20 |
+   | spiccato/staccatissimo | 42 |
+   | staccato | 44 |
+   | tenuto | 50 |
+   | marcato | 52 |
+   | pizz. | 56 |
+   | col legno | 58 |
+   | tremolo/flutter | 11 |
+   | con sord. | 7 |
+   | sul pont. | 18 |
+
+   Spitfire's "UACC Keyswitch" mode instead fires one C-2 keyswitch whose velocity equals the UACC
+   code; used for stacked/multi-patch instruments.
+3. **Implementation gap.** CC32 is **not** in `SUPPORTED_CONTROLLERS`, so `paramsMapping()` gives it no
+   VST parameter ID. Either (a) add bank-select to `SUPPORTED_CONTROLLERS` and
+   `mpe::ControllerChangeEvent`, or (b) emit a raw MIDI CC `VstEvent` bypassing parameter-ID mapping.
+   Decide at Slice 1 whether Kontakt accepts a raw CC32 `VstEvent` without a mapping. (b) is
+   preferable if it works: it avoids touching the shared controller enum for a library-specific need.
+4. **Dynamics routing per patch class.** Sustained/legato patches (UACC 1–34) take
+   `DynamicLevelLayers` on **CC1**, CC11 held as an expression ceiling (~110–127) and
+   `setVolumeGain` bypassed; short and percussion patches take dynamics on **note velocity**, because
+   those libraries select layers by velocity.
+5. **Operational notes (16 GB machine).** Multi-instrument `.nkm` multis: 16 slots over MIDI channels
+   1–16, articulation lock UACC.
+   Kontakt purge-then-play to cut RAM.
+   Heavy templates: host Kontakt in Live/Element via Link + virtual MIDI, MuseScore mixer muted.
