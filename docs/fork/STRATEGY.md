@@ -1,199 +1,102 @@
 # Fork strategy
 
-Position: **yes, but as a patch-stack fork, not an architecture fork.** The goal is to run ahead of
-upstream in a few areas, not to become a second product.
+Position: **patch-stack fork, not an architecture fork.** Run ahead of upstream in a few areas; do
+not become a second product. Every accepted decision below names its user-visible consequence.
+
+## Unlock chains
+
+What each asset actually makes possible. A feature that does not appear here is not being built.
+
+| Asset | What it unlocks | User-visible consequence |
+|---|---|---|
+| Recorder → bridge → piano roll | Perform in, inspect immediately, fix timing/notes without notation gymnastics | jazz/pop writers skip the DAW round-trip |
+| Bridge (`position` + `liveNote`) → practice UI | Follow-You practice over any score, no C++ | teachers, students, sight-readers practise against real repertoire |
+| MCP → plugin write (8765) → `note_at` verify | Closed-loop agent composing: edit bar 9, seek, play, verify the exact pitch/duration landed | an agent can prove an edit worked, not just issue it |
+| Ableton Link | MuseScore joins a DAW session as a clock participant | the fork stops being an isolated engraving island |
+| Regression harness | Cheap, predictable rebases | decides whether the fork survives past year one |
 
 ## Source policy: steal widely, integrate narrowly
 
-We take code from anywhere on GitHub when it is cheaper than writing it, but every import must pass
-one test: **does it reduce total effort after licence, integration and rebase cost?**
+A borrowed asset must reduce total effort after licence, integration and rebase cost.
 
-- **Licence gate.** GPL-3-compatible (GPL-3, MIT, BSD, Apache-2) can be copied with attribution;
-  **GPLv2-only and proprietary cannot be copied** — read the ideas, reimplement if needed
-  (Celeste's MS3 playback work is GPLv2: reference only).
-- **Prefer proven over clever** — a battle-tested renderer beats hand-rolled math even if adapting
-  costs a day.
-- **Attribution is mandatory**: `Source: <repo>@<sha>` in the commit, licence headers preserved in
-  adapted files, and an entry in `HARVEST.md`.
-- **C++ imports are capped by rebase cost**, not banned. Two are done (`perotinus77` recorder,
-  `flappix` transport). A third is allowed only if it *replaces* something we already carry in a hot
-  file. composer/Nytsai stay reference-only because their cost is measured (210k lines / custom
-  format), not on principle.
-- **UI comes from web/TS sources** — canvas grids, piano-roll maths and interaction are commodity.
+- **Licence gate.** GPL-3-compatible (GPL-3, MIT, BSD, Apache-2) copies with attribution; **GPLv2-only
+  and proprietary do not** — read ideas, reimplement (Celeste playback is GPLv2: reference only).
+- **Attribution mandatory**: `Source: <repo>@<sha>` trailer, licence headers kept, entry in `HARVEST.md`.
+- **C++ imports capped by rebase cost, not banned.** Two done (`perotinus77` recorder, `flappix`
+  transport); a third only if it *replaces* something already carried in a hot file.
+- **UI comes from web/TS sources** — canvas grids, piano-roll maths, interaction are commodity.
+- **One bridge, one server.** The WS server (8766) lives inside MuseScore; `mcp-musescore` and the
+  piano roll are clients. The QML plugin channel (8765) is the write path — not a second server.
 
-**One bridge, one server.** The WebSocket server lives inside MuseScore. `mcp-musescore` and the
-piano roll are both clients; the MCP server may relay events but never stands up a second endpoint.
+## Base policy (measured 2026-12-09)
 
-## Priority: new quality and functionality fast
+**v4.7.8 is the shipping base.** `main` is 5.0.0-dev: 4,323 commits ahead, no tag, no beta artefact,
+daily refactors, and `src/framework` moved into the `muse` submodule — supporting it means forking a
+second repo before the first feature ships. Rejected. Revisit only when upstream tags 4.8/5.0.
 
-Maintenance is a constraint, not the objective. Two defaults are therefore flipped:
+Our delta is a replayable patch stack (`v4.7.8 → tip` = 104 files, +2,723/−640), not a rewrite.
+`future/upstream-main` stays a parked probe, not a product.
 
-1. **5.0-dev (`main`) is a real candidate**, not just a canary. If `future/upstream-main` compiles and
-   launches, we inherit 4,323 commits of upstream work (5.0 engine, automation, later playback/layout
-   fixes) now instead of waiting for a 2027 tag. We pin to a known-good `upstream/main` SHA and bump
-   only when we want new upstream features. Fallback to 4.7.8 if 5.0-dev is crashy or breaks the
-   recorder. (Experiment status: the recorder delta applied to `9d24320b1b` as one commit
-   `e0a6ac146d`; build pending.)
-2. **Only four primitives live in-tree.** Everything else is built outside the C++/Qt/Ninja loop:
+**Base-switch rule (mechanical):** move the shipping base to the newest tag whose patch-stack replay
+costs ≤ 2 working days and needs ≤ 3 hot-file hunks. Until then, 4.7.x.
 
-| In-tree primitive | Why it must be C++ |
-|---|---|
-| Realtime MIDI recorder (perotinus77 import) | writes the score, needs undo/redo |
-| Live note stream + keyboard highlight | needs MIDI-in + playback state |
-| Transport / seek / mixer actions | reaches `PlaybackController` |
-| Event/state bridge (WS/HTTP push of played notes + cursor) | source of the live stream |
+## Sequencing
 
-Everything above them — AI edit-and-listen loops, external piano roll / MIDI editor, practice /
-follow-you mode, MCP orchestration — is TypeScript/Python/Web against the bridge. That is where
-"fast" comes from: no recompile, no rebase conflict, and nothing to unwind when upstream ships its
-own piano roll.
+Phases are gated. Do not start the next until the previous acceptance criteria hold.
 
-## Base policy (measured, 2026-12-09)
+**2a — harden writes before adding features.** No new tools until:
+- a rejected plugin write rolls back cleanly in the piano-roll UI;
+- per-gesture undo maps 1:1 onto MuseScore's undo stack;
+- the `replaceNotes` single-velocity-per-chord limit is either fixed or blocked in the UI with a
+  clear message.
 
-| Candidate | Facts | Verdict |
-|---|---|---|
-| **v4.7.8** (2026-12-03) | newest tag; `4.7` release branch keeps receiving patch releases | **Shipping base** |
-| `main` = **5.0.0-dev** | 4323 commits ahead of 4.7.8, no prerelease build published, continuous refactors | **Tracking base only** — never ship it |
-| 4.8 / 5.0 beta | **does not exist**: no tag, no branch, no prerelease artefact | nothing to base on |
+**2b — close unverified edges in one pass.** Physical MIDI test for `liveNote` latency and keyboard
+feedback; chunked score dumps stress-tested on large orchestral/big-band scores; Link wired into the
+practice metronome.
 
-There is therefore no "official 5 beta" to take. `main` is 5.0 development.
+**2c — prune the MCP surface.** 87 tools inflate token overhead and maintenance. Group into ~15–20
+high-leverage composites as the default profile; demote primitives to an `advanced` namespace.
 
-Our own delta is small enough to matter: `git diff v4.7.8 7d9fe03196` = **104 files, +2,723/−640**,
-of which the recorder is a new module (`src/engraving/editing/midirecorder.{cpp,h}`, 1,249 lines),
-`notationmidiinput.cpp` gains +482, and `playbackmodel.cpp` gets +2. That is a replayable patch
-stack, not a rewritten application.
+**3 — signed binaries.** Notarised macOS builds plus Windows/Linux packages; auto-update opt-in; issue
+tracker with an explicit known-limitations list. This is the gate to external users.
 
-How portable our work actually is to `main` (file sizes, 4.7.8 → main):
+**4 — fork-only differentiators last.** Dual export (notation + performance MIDI), Link Audio,
+score-following. Only after the capture→edit loop is signed and stable.
 
-| File | Delta |
-|---|---|
-| `.../pianokeyboard/pianokeyboardview.cpp` | **identical** |
-| `.../pianokeyboard/pianokeyboardcontroller.cpp` | +274 B |
-| `src/engraving/playback/playbackmodel.cpp` | +763 B |
-| `src/notation/internal/notationmidiinput.cpp` | +880 B |
-| `src/notation/internal/notationplayback.cpp` | +1,771 B |
-| `src/importexport/midi/.../exportmidi.cpp` | +25 B |
+## Still missing
 
-So `main` is not a rewrite, and the keyboard port probably applies to it. Rule: keep a
-`future/upstream-main` branch that replays the whole patch stack onto `main` on a schedule. It is a
-probe, not a product: it tells us the day a base switch becomes cheap, without betting the fork on
-unreleased code.
+No hedging — these are gaps, not nice-to-haves:
 
-**Base switch rule** (mechanical, no judgement calls): switch shipping base to the newest tag whose
-patch-stack replay costs ≤ 2 working days and needs ≤ 3 hot-file hunks. Until then, 4.7.x.
+- Transactional undo/rollback parity with what `.mscz` save round-trips guarantee.
+- Physical verification of `liveNote`, keyboard feedback, and chunked score dumps.
+- A unified seam client so external tools need not speak two ports (8766 read + 8765 write).
+- Distribution and compliance hygiene: Developer ID signing, installers, GPLv3 source-release
+  automation, branding distinct from MuseScore marks.
 
-`main` is out of scope as a shipping base **by definition**: no tag, no beta artefact, 5.0.0-dev
-changes daily.
+## Risks
 
-**5.0-dev evaluated and rejected (2026-12-09).** The recorder delta did apply to `9d24320b1b` with
-zero rejected hunks (`e0a6ac146d`), but the base fails on three compounding facts:
-
-1. API drift in the framework — the recorder's call sites hit the new `rcommand` API
-   (`dispatch(const char[8])` is rejected; `dispatch(const Command&, Params&)` is required now).
-2. Build environment instability on that tree (`sccache: failed to zip up compiler outputs`).
-3. **`src/framework` moved into the `muse` submodule** (`muse_framework@fa094692`, mounted at
-   `muse/`). The MCP bridge depends on `muse/framework/network/api/websocketserverapi.*`, so
-   supporting it means forking a second repository and bumping gitlinks — pure tax before the first
-   feature ships.
-
-Revisit only when upstream tags 4.8/5.0. `future/upstream-main` is parked; worktree
-`/Volumes/pawel_data/DEV2026/muse-main` can be removed.
-
-## The three failure modes
-
-1. **Rebase debt.** Every line we diverge in has to be re-merged at every upstream release. The
-   Nytsai fork (4.6.5, custom `.msdz` format) is already unmergeable; the composer fork (4.7.4,
-   210k added lines) would take a quarter to rebase. Cost grows super-linearly with diff size.
-2. **Silent breakage.** A "less stable" fork loses users when playback, MIDI export or file save
-   quietly breaks. Without an automated gate, instability becomes data loss.
-3. **Scope creep into the areas upstream owns.** Engraving layout, notation UI and the audio engine
-   are the most heavily churned code. Forking there means re-solving upstream's problems weekly.
+- **Compounding rebase tax.** Rule: reject any C++ change that could live across 8766/8765. Monthly
+  rebases, gated by the harness — not by discipline.
+- **Dual-port state drift.** The 8765 post-write snapshot is the authority; reads from 8766 may be
+  stale during rapid edits. Treat the write snapshot as truth.
+- **Solo-maintainer bottleneck.** Freeze scope at the capture→edit loop until external users run
+  signed builds. No phase 4 work before then.
+- **GPLv3/trademark exposure** on binary distribution. Ship corresponding source with every binary;
+  keep branding distinct.
 
 ## Rules that make it survivable
 
-### 1. Diff budget — hunk-based, not line-based
-
-Rebase cost is not linear in lines; it is driven by overlap in files upstream also edits. Rules:
-
-- **≤ 3 hunks and ≤ ~400 changed lines inside hot files** (`ARCHITECTURE.md`).
-- Additive surfaces (new files, new Q_INVOKABLEs, QML, new modules) effectively uncapped.
-- Total diff under ~6k lines as a secondary guard.
-- Enforced by a weekly diff report, not by discipline.
-
-Corollary: a 2k patch concentrated in `playbackmodel.cpp` is more expensive than 6k of additive
-code. Optimise for *isolation*, not for line count.
-
-### 2. Rebase cadence — tag-driven, with a weekly dry-run
-
-Monthly rebase is the wrong ritual: upstream ships ~8–9 trivial patch tags and 2–3 minor tags per
-year, so a monthly merge burns capacity for nothing. Instead:
-
-- **Weekly** CI job replays the patch stack onto `main` and onto the newest tag, and reports
-  conflicts/hunks. Cost is measured continuously instead of being discovered painfully.
-- **Rebase for real** only when we need a tag (security, crash fix, feature we want), or when the
-  dry-run cost is under the switch threshold.
-- Rebase = replay commits in dependency order (one commit per source, see `UPSTREAM-INTAKE.md`).
-
-### 3. Feature flags, default off
-
-Every experimental feature lands behind a config preference (`fork/experimental/<name>`), default
-off. The fork must remain usable as plain MuseScore Studio with flags off. That also gives us an
-instant A/B when something regresses.
-
-### 4. Test gate
-
-A merge to the fork branch requires:
-- `MuseScoreStudio` builds clean (all platforms eventually, macOS first),
-- the MIDI export harness suite (pattern from the composer fork) passes,
-- a scripted smoke test: open score → play → record 8 notes → export MIDI → reopen → undo/redo,
-- for playback/audio changes: a real-time stress run (loop a dense score 10×, watch for dropouts).
-
-### 5. Scope: three bets, one moat
-
-| Bet | Why upstream is slow | Our ceiling |
-|---|---|---|
-| **Live visual feedback** (keyboard) | `#14428` P2 since 2022; design declined 2024; unowned | played + live-input highlighting, per-instrument colour, playback cursor — **the differentiator, visible in 10 s** |
-| **Realtime MIDI capture** | niche, no owner, needs hardware testing | full polyphony, triplets, split point, latency compensation, correct undo — **the moat, and the main risk** |
-| **Control surface** (MCP/websocket) | plugin API not a priority | transport, loop, speed, mixer, metronome, `seek` |
-
-Deliberately **not** a bet: **MIDI export fidelity.** Upstream owns that file and ships monthly;
-6 of our 12 harvest PRs are their own export fixes, so each one is deleted upstream within a few
-releases after we paid conflict tax in their most-churned code. Take their fixes when a tag lands,
-do not maintain a rival implementation.
-
-Also not bets: piano roll (reserved upstream for "later 2027", 6–12 months of work), layout/engraving,
-MEI, mobile/web, custom file formats.
-
-**Audio engine: notation layer only.** No `live-audio-guard`-style patch to the synthesis path, no
-buffer-chunking changes. Audio/latency/undo is MuseScore's least reproducible subsystem, and one
-"undo corrupted my take" report ends a "less stable" fork's credibility. The bundled `MS Basic.sf3`
-and `FluidR3Mono_GM.sf3` mean the fork produces sound without the proprietary MuseSampler, so this
-costs us nothing for GM playback.
-
-### 6. Distribution
-
-- Version scheme `4.7.8-xN` so users instantly see the base.
-- Nightly builds per platform; release notes generated from commit trailers (`Upstream-PR:`,
-  `Source:`), so provenance is also the changelog.
-- Ship corresponding source with every binary (GPL obligation, already noted in `LICENSING.md`).
-
-### 7. Upstream relationship
-
-Send back the small, uncontroversial fixes (CLA signed, literal PR template, minimal diff). Every
-fix accepted upstream deletes a patch we would otherwise carry forever. Track supersede conditions
-in `ROADMAP.md` (e.g. drop our keyboard port if `#34351` merges).
-
-## What "blink into the future" means concretely
-
-The fork should feel like the next minor release: same files, same UI, but the keyboard lights up
-while you record, MIDI exports stop mangling unisons and grace notes, and an agent/DAW can drive
-transport. Not a different program.
-
-## Open questions
-
-- Do we take upstream 4.8 (Feb 2027) as the base, or stay on 4.7.x until 4.8.2? 4.8 brings
-  dynamics/tempo automation, which interacts with our playback patches.
-- Does the realtime recorder get an audio-engine patch (latency, buffer chunking from
-  `live-audio-guard`) or stay at the notation layer? That decision defines the diff budget.
-- Is the MCP surface in-tree (plugin API commits) or a plugin + bridge outside the tree? Outside
-  keeps the budget clean but limits what we can expose.
+- **Diff budget, hunk-based.** ≤ 3 hunks and ≤ ~400 changed lines inside hot files
+  (`ARCHITECTURE.md`); additive surfaces (new files, Q_INVOKABLEs, QML, modules) effectively uncapped;
+  total diff under ~6k lines. Enforced by a weekly diff report. Optimise for isolation, not line count.
+- **Rebase cadence, tag-driven.** Weekly CI replays the patch stack onto `main` and the newest tag and
+  reports conflicts/hunks. Rebase for real only when a tag is needed or the dry-run cost is under
+  threshold. Rebase = replay one commit per source (`UPSTREAM-INTAKE.md`).
+- **Feature flags, default off** (`fork/experimental/<name>`). The fork must stay usable as plain
+  MuseScore with flags off. Free A/B when something regresses.
+- **Test gate.** Merge requires: clean build (macOS first), MIDI-export harness passes, scripted
+  smoke test (open → play → record 8 notes → export → reopen → undo/redo), real-time stress run for
+  audio changes.
+- **Not bets:** MIDI export fidelity (upstream owns the file; take their fixes, do not maintain a
+  rival), piano roll, layout/engraving, MEI, mobile/web, custom file formats. Audio engine gets
+  notation-layer changes only.

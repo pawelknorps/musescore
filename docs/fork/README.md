@@ -30,6 +30,7 @@ features (ledger-line/beam controls), mobile/web ports, custom file formats. We 
 
 | File | Purpose |
 |---|---|
+| `STRATEGY.md` | the plan: unlock chains, sequencing, risks, what is still missing |
 | `ROADMAP.md` | phases, current state, what is in flight |
 | `HARVEST.md` | inventory of upstream PRs and third-party forks, with verdicts |
 | `UPSTREAM-INTAKE.md` | rules for taking code from upstream/forks |
