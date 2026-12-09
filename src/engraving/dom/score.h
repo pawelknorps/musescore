@@ -350,6 +350,8 @@ public:
 
     static void onElementDestruction(EngravingItem* se);
     static bool isLostWith(const EngravingItem* item, const EngravingItem* destroyed);
+    // Whether the score still exists (it is in validScores from its construction to its destruction)
+    static bool isValid(const Score* score) { return validScores.find(const_cast<Score*>(score)) != validScores.end(); }
 
     void scanElements(std::function<void(EngravingItem*)> func) override;
 
