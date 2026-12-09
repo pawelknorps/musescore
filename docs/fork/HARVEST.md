@@ -24,6 +24,32 @@ Intake branch `harvest/upstream-4.7.8`, one commit per PR, trailer `Upstream-PR:
 | #35385 | 8f 146± | articulation channel metadata across save/reopen | export fidelity |
 | #35736 | 9f 252± | dynamics on voltas and jumps | playback correctness |
 
+### Tier A — port log (`harvest/upstream-4.7.8`, 2026-12-09)
+
+**10 of 12 applied**, one commit each, build green (50 files, +968/−172 on top of the keyboard port).
+
+| PR | Result | Detail |
+|---|---|---|
+| #35968 | applied | 8-line conflict with the fork's `flushSound` realtime branch; both paths kept |
+| #32189 | applied | clean |
+| #34030 | applied but **inert** | only `Note::effectiveCentOffset()` lands; nothing consumes it in 4.7.8. Drop unless we wire the playback side |
+| #34909 | applied | 1-line header conflict |
+| #34294 | applied | clean; touches `notationplayback.cpp` with a 4-line config listener |
+| #34796 | applied | clean |
+| #35873 | applied | clean; rewrites note-off handling in `compat/midi/event.cpp` — smoke-test unison export |
+| #34706 | applied | clean |
+| #35952 | applied | head was a merge commit; squashed its 3 real commits, kept fork eids |
+| #35385 | applied | `read500/tread.cpp` is 5.x-only → dropped that path; write/read400/410/460 applied |
+| #28148 | **skipped** | depends on upstream's `VstSequencer::addNoteEvent`/`addControlChangeEvent` refactor, absent in 4.7.8 |
+| #35736 | **skipped** | depends on `scoreautomationcontroller.*` and the `DummyParentOr`/ownership-parent API (5.x-only) |
+
+Verified corrections to the porting report:
+
+- #35968 does **not** break the fork's recorded accents. The reset is gated by `isNoteInput`, which is
+  false while recording, and `midirecorder.cpp` stores velocity from its own captured events
+  (`ch.velocities`), not from preview notes.
+- #34030 adds dead code in 4.7.8 — candidate for removal under the no-dead-patch rule.
+
 ### Tier B — deliberately deferred
 
 | PR | Size | Reason |
