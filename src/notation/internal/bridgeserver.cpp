@@ -55,6 +55,7 @@ using namespace mu::engraving;
 
 static constexpr int DEFAULT_PORT = 8766;
 static constexpr int SCORE_CHUNK_SIZE = 50000;
+static constexpr int SCORE_REV_COALESCE_MS = 100;
 
 static uint64_t steadyMicros()
 {
@@ -99,6 +100,9 @@ void BridgeServer::init()
     m_server = std::make_unique<muse::network::api::WebSocketServerApi>(m_apiEngine.get());
     m_server->listen(m_port, [this](int clientId) { onNewConnection(clientId); });
 
+    m_revTimer.setSingleShot(true);
+    QObject::connect(&m_revTimer, &QTimer::timeout, [this]() { publishScoreRev(); });
+
     if (!m_server->isListening()) {
         LOGE() << "bridge: failed to listen on 127.0.0.1:" << m_port;
         return;
@@ -117,6 +121,7 @@ void BridgeServer::init()
 
 void BridgeServer::deinit()
 {
+    m_revTimer.stop();
     m_server.reset();
     m_statePublisher.reset();
     m_apiEngine.reset();
@@ -179,6 +184,13 @@ void BridgeServer::bindNotation()
                 { "t_bridge_emit", static_cast<qint64>(steadyMicros()) },
             });
         }
+    });
+
+    //! NOTE Exactly one ScoreChanges per committed undo command (push or undo/redo),
+    //! so the revision advances once per undo-stack mutation.
+    notation->undoStack()->changesChannel().onReceive(this, [this](const ScoreChanges&) {
+        ++m_scoreRev;
+        publishScoreRev();
     });
 }
 
@@ -261,6 +273,7 @@ void BridgeServer::handleHello(int clientId, const QJsonObject& request)
         { "app", "MuseScore Studio" },
         { "version", QCoreApplication::applicationVersion() },
         { "protocol", "0" },
+        { "rev", static_cast<qint64>(m_scoreRev) },
     };
     echoId(request, reply);
     sendJson(clientId, reply);
@@ -402,6 +415,7 @@ void BridgeServer::sendScore(int clientId, const QJsonObject& request)
     for (int chunk = 0; chunk < chunks; ++chunk) {
         QJsonObject envelope {
             { "type", "score" },
+            { "rev", static_cast<qint64>(m_scoreRev) },
             { "division", dump.division },
             { "tempoMap", dump.tempoMap },
             { "measures", dump.measures },
@@ -443,6 +457,22 @@ void BridgeServer::broadcast(const QJsonObject& obj)
     const QString json = QString::fromUtf8(QJsonDocument(obj).toJson(QJsonDocument::Compact));
     for (int clientId : m_authenticated) {
         m_server->send(clientId, json);
+    }
+}
+
+void BridgeServer::publishScoreRev()
+{
+    const int elapsed = m_revThrottle.isValid() ? static_cast<int>(m_revThrottle.elapsed()) : SCORE_REV_COALESCE_MS;
+
+    if (elapsed >= SCORE_REV_COALESCE_MS) {
+        m_revThrottle.restart();
+        m_revTimer.stop();
+        broadcast(QJsonObject {
+            { "type", "score.rev" },
+            { "rev", static_cast<qint64>(m_scoreRev) },
+        });
+    } else if (!m_revTimer.isActive()) {
+        m_revTimer.start(SCORE_REV_COALESCE_MS - elapsed);
     }
 }
 

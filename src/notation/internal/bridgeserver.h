@@ -24,9 +24,11 @@
 #include <memory>
 #include <set>
 
+#include <QElapsedTimer>
 #include <QJSEngine>
 #include <QJsonObject>
 #include <QString>
+#include <QTimer>
 
 #include "modularity/ioc.h"
 #include "async/asyncable.h"
@@ -81,6 +83,7 @@ private:
 
     void sendJson(int clientId, const QJsonObject& obj);
     void broadcast(const QJsonObject& obj);
+    void publishScoreRev();
     void sendError(int clientId, const QJsonObject& request, const QString& code, const QString& message);
 
     static void echoId(const QJsonObject& request, QJsonObject& reply);
@@ -96,6 +99,12 @@ private:
     QString m_tokenFile;
     int m_port = 8766;
     std::set<int> m_authenticated;
+
+    //! Monotonic score revision, bumped on every undo-stack push. The frame is
+    //! coalesced to at most one per SCORE_REV_COALESCE_MS.
+    quint64 m_scoreRev = 0;
+    QElapsedTimer m_revThrottle;
+    QTimer m_revTimer;
 
     INotationPtr m_notation;
 };
