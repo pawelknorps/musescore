@@ -36,6 +36,38 @@ Consequences and limits:
 - The existing `midiInput()->notesReceived()` channel maps to `KeyState::Selected`, not `Played`;
   the controller already subscribes to it, so extending it is cheap but not free.
 
+## Planned bridge server (last piece before the end-to-end loop)
+
+Contract: `BRIDGE-PROTOCOL.md`. Server lives in MuseScore; the MCP bridge and the piano roll are
+clients.
+
+Placement (smallest footprint, no new module registration churn):
+
+- `src/framework/network/api/websocketserverapi.{h,cpp}` already exists in 4.7.8 — reuse it, do not
+  write a socket layer.
+- New files in `src/notation/internal/`:
+  - `bridgeserver.{h,cpp}` — accepts connections, token + `Origin` check, per-client queue, JSON
+    framing, `id` echo. Hosts the dispatch table for `transport.*`, `mixer.set`, `metronome.set`,
+    `score.get`, `hello`.
+  - `bridgescorewriter.{h,cpp}` — score dump: walks measures/segments, emits
+    `{id, pitch, startTick, durationTicks, startMs, durationMs, voice, staff, trackId, hand,
+    velocity}`, chunked above 50k notes; recompute `startMs` from the tempo map.
+  - `bridgestatepublisher.{h,cpp}` — subscribes to `IPlaybackController::currentPlaybackPositionChanged`
+    (throttled to 30 Hz) and `isPlayingChanged`; publishes `position` and `transport`.
+- Live notes: extend `INotationMidiInput` with `liveNotesChanged(std::vector<LiveNote>)` emitted from
+  `doProcessEvents` (note-on) and `releasePlayingNotes` (note-off). Plain values only — preview
+  `Note*` are deleted on note-off.
+- Transport actions: call the `flappix` action ids already registered by the transport patch
+  (`play-start`, `stop`, `loop-selection`, `loop-off`, `playback-set-tempo-multiplier`,
+  `playback-set-instrument-mix`) rather than reaching into `PlaybackController` directly.
+- Token: generated on first start, written `0600` to the config dir; path overridable by env var so
+  the MCP client and tests can read it.
+
+Budget check: this is the only place we intentionally exceed the 3-hunk hot-file cap —
+`notationmidiinput.cpp` gains a channel + two emit sites. It replaces nothing, so it must be written
+to be rebase-trivial: no refactors, no renames, no touched unrelated lines.
+
+
 ## Planned live-input path
 
 ```
