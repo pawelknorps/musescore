@@ -223,11 +223,6 @@
                 <eid>c_c</eid>
                 <text>2</text>
                 </Fingering>
-              <Events>
-                <Event>
-                  <len>0</len>
-                  </Event>
-                </Events>
               <pitch>75</pitch>
               <tpc>11</tpc>
               </Note>
@@ -1035,11 +1030,6 @@
             <acciaccatura/>
             <Note>
               <eid>iC_iC</eid>
-              <Events>
-                <Event>
-                  <len>0</len>
-                  </Event>
-                </Events>
               <pitch>78</pitch>
               <tpc>20</tpc>
               </Note>

@@ -160,11 +160,6 @@
             <acciaccatura/>
             <Note>
               <eid>M_M</eid>
-              <Events>
-                <Event>
-                  <len>0</len>
-                  </Event>
-                </Events>
               <pitch>65</pitch>
               <tpc>13</tpc>
               <play>0</play>
@@ -260,11 +255,6 @@
             <acciaccatura/>
             <Note>
               <eid>c_c</eid>
-              <Events>
-                <Event>
-                  <len>0</len>
-                  </Event>
-                </Events>
               <pitch>69</pitch>
               <tpc>17</tpc>
               <play>0</play>
@@ -344,11 +334,6 @@
             <acciaccatura/>
             <Note>
               <eid>q_q</eid>
-              <Events>
-                <Event>
-                  <len>0</len>
-                  </Event>
-                </Events>
               <pitch>69</pitch>
               <tpc>17</tpc>
               <play>0</play>
@@ -453,11 +438,6 @@
             <acciaccatura/>
             <Note>
               <eid>9_9</eid>
-              <Events>
-                <Event>
-                  <len>0</len>
-                  </Event>
-                </Events>
               <pitch>67</pitch>
               <tpc>15</tpc>
               </Note>
@@ -536,11 +516,6 @@
             <appoggiatura/>
             <Note>
               <eid>MB_MB</eid>
-              <Events>
-                <Event>
-                  <len>0</len>
-                  </Event>
-                </Events>
               <pitch>60</pitch>
               <tpc>14</tpc>
               </Note>
@@ -596,11 +571,6 @@
                 <subtype>accidentalNatural</subtype>
                 <eid>XB_XB</eid>
                 </Accidental>
-              <Events>
-                <Event>
-                  <len>0</len>
-                  </Event>
-                </Events>
               <pitch>74</pitch>
               <tpc>16</tpc>
               </Note>
@@ -787,11 +757,6 @@
                 <subtype>accidentalFlat</subtype>
                 <eid>5B_5B</eid>
                 </Accidental>
-              <Events>
-                <Event>
-                  <len>0</len>
-                  </Event>
-                </Events>
               <pitch>70</pitch>
               <tpc>12</tpc>
               <play>0</play>
@@ -911,11 +876,6 @@
                 <subtype>accidentalSharp</subtype>
                 <eid>OC_OC</eid>
                 </Accidental>
-              <Events>
-                <Event>
-                  <len>0</len>
-                  </Event>
-                </Events>
               <pitch>66</pitch>
               <tpc>20</tpc>
               <play>0</play>
@@ -993,11 +953,6 @@
             <acciaccatura/>
             <Note>
               <eid>bC_bC</eid>
-              <Events>
-                <Event>
-                  <len>0</len>
-                  </Event>
-                </Events>
               <pitch>65</pitch>
               <tpc>13</tpc>
               <play>0</play>

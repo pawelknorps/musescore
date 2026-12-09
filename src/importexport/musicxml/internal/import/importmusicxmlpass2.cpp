@@ -7346,7 +7346,8 @@ Note* MusicXmlParserPass2::note(const String& partId,
             addGraceChordsBefore(c, gcl);
         }
 
-        if (mnd.calculatedDuration().isValid()
+        if (!grace
+            && mnd.calculatedDuration().isValid()
             && mnd.specifiedDuration().isValid()
             && mnd.calculatedDuration().isNotZero()
             && mnd.calculatedDuration() != mnd.specifiedDuration()) {
