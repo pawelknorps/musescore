@@ -144,13 +144,16 @@ not the expectations.
 - `#14428` (keyboard shows played notes) is P2, open since 2022; upstream declined the 2024 design
   for performance/architecture reasons, then never scheduled the replacement.
 
-## 5. Closed chapters (do not revisit)
+## 5. Source policy (do not re-litigate)
 
-- **C++ fork stealing is closed.** Only `perotinus77` (recorder) and `flappix` (transport actions)
-  were taken. `composer`, `Nytsai`, `Celeste` stay reference-only — every extra C++ fork buys
-  conflicts, not features.
-- **UI is not written from scratch.** MIT TypeScript sources: `ryohey/signal` (2,418★, MIT, active
-  2026-11-23) for tick↔pixel math, note rendering, playhead/selection and zoom model;
-  `caribeedu/cadenza` (MIT) for the practice matching window and consumed-note set.
+- **Steal widely, integrate narrowly.** Any GitHub source is fair game if the net cost drops after
+  licence + integration + rebase. GPL-3/MIT/BSD/Apache-2 are copyable with attribution; GPLv2-only
+  and proprietary are read-only (Celeste = reference).
+- **C++ imports are capped by rebase cost, not banned.** Done: `perotinus77` (recorder), `flappix`
+  (transport). A third must *replace* something we already carry in a hot file. composer/Nytsai stay
+  reference-only because their cost is measured, not because of ideology.
+- **UI is sourced, not invented**: `ryohey/signal` (MIT, 2,418★) for piano-roll maths/rendering,
+  `caribeedu/cadenza` (MIT) for practice matching. Candidates to evaluate: `g200kg/webaudio-pianoroll`
+  (MIT, canvas roll with velocity lane).
 - **One bridge server**, inside MuseScore. `mcp-musescore` and `musescore-pianoroll` are clients; the
-  MCP server may relay events but never stands up a second endpoint.
+  MCP server may relay, never serve a second endpoint.

@@ -3,25 +3,26 @@
 Position: **yes, but as a patch-stack fork, not an architecture fork.** The goal is to run ahead of
 upstream in a few areas, not to become a second product.
 
-## Source policy (decided 2026-12-09)
+## Source policy: steal widely, integrate narrowly
 
-**C++ stealing is closed.** The two clean, high-leverage imports are done: `perotinus77` (recorder)
-and `flappix` (transport actions). Every other C++ fork in the audit is a net loss — composer
-(210k lines, custom DOM), Nytsai (4.6.5, custom `.msdz`), Celeste (GPLv2, legally incompatible).
-More C++ forks mean more conflicts, not more features.
+We take code from anywhere on GitHub when it is cheaper than writing it, but every import must pass
+one test: **does it reduce total effort after licence, integration and rebase cost?**
 
-**Visual/UI work is stolen from MIT TypeScript projects**, not written from scratch:
-
-| Source | Licence | Use |
-|---|---|---|
-| `ryohey/signal` (2.4k★, active 2026-11-23) | MIT | tick↔pixel math, note renderer, playhead/selection interaction, zoom/scroll model |
-| `caribeedu/cadenza` | MIT | practice-mode matching: `[-0.82·tol, +1.38·tol]` onset window + consumed-note set |
-
-Adapted files carry an MIT attribution header and a `Source:` note; we do not vendor whole apps.
+- **Licence gate.** GPL-3-compatible (GPL-3, MIT, BSD, Apache-2) can be copied with attribution;
+  **GPLv2-only and proprietary cannot be copied** — read the ideas, reimplement if needed
+  (Celeste's MS3 playback work is GPLv2: reference only).
+- **Prefer proven over clever** — a battle-tested renderer beats hand-rolled math even if adapting
+  costs a day.
+- **Attribution is mandatory**: `Source: <repo>@<sha>` in the commit, licence headers preserved in
+  adapted files, and an entry in `HARVEST.md`.
+- **C++ imports are capped by rebase cost**, not banned. Two are done (`perotinus77` recorder,
+  `flappix` transport). A third is allowed only if it *replaces* something we already carry in a hot
+  file. composer/Nytsai stay reference-only because their cost is measured (210k lines / custom
+  format), not on principle.
+- **UI comes from web/TS sources** — canvas grids, piano-roll maths and interaction are commodity.
 
 **One bridge, one server.** The WebSocket server lives inside MuseScore. `mcp-musescore` and the
-piano roll are both clients; the MCP server may relay events, but never stands up a second server.
-That keeps the C++ work to exactly one implementation.
+piano roll are both clients; the MCP server may relay events but never stands up a second endpoint.
 
 ## Priority: new quality and functionality fast
 
