@@ -220,3 +220,23 @@ config points there).
 
 Still unverified at runtime: `loop` not starting playback, `metronome.set`, `mixer.set`, `liveNote`
 delivery, and the chunked-dump path on a large score.
+
+### Second live run (merged `fork/experimental`, 4.7.8 + 161 files)
+
+```
+loop   {loopFromMs:0, loopToMs:4000, playing:false, speed:1}   <- setting a loop does NOT play
+metronome.set / mixer.set                                      <- no error frames
+play   position {ms:0,tick:0,bar:1,beat:1,playing:false}       <- see note below
+speed  {loopFromMs:0, loopToMs:8000, playing:true, speed:0.5}  <- see note below
+stop   {playing:false, speed:0.5}
+```
+
+Two behaviours to document rather than "fix":
+- the first `position` after `transport.play` can still carry `playing:false` (it is emitted before the
+  transport state flips); clients must treat `transport` as the authority for play/stop.
+- loop bounds are reported in milliseconds and are re-derived at the current speed, so a loop set as
+  0–4000 ms is reported as 0–8000 ms after `transport.speed 0.5`. That is time-domain correct but
+  surprising; clients should echo the server's values instead of their own.
+
+Still unverified: `liveNote` delivery (needs real MIDI input or a virtual port) and the chunked dump
+path (>50k notes).
