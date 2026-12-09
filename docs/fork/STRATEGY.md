@@ -63,7 +63,9 @@ high-leverage composites as the default profile; demote primitives to an `advanc
 tracker with an explicit known-limitations list. This is the gate to external users.
 
 **4 — fork-only differentiators last.** Dual export (notation + performance MIDI), Link Audio,
-score-following. Only after the capture→edit loop is signed and stable.
+score-following. Only after the capture→edit loop is signed and stable. Durability of the raw take
+rides with 2b and pays off here: the non-destructive `.perf.json` sidecar that survives quantisation
+and can be re-applied — [`PERFORMANCE-SIDECAR.md`](PERFORMANCE-SIDECAR.md).
 
 ## Still missing
 
