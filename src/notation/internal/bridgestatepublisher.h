@@ -48,6 +48,8 @@ public:
 
     QJsonObject positionJson(muse::audio::secs_t secs, muse::midi::tick_t tick) const;
     QJsonObject transportJson() const;
+    //! NOTE Minimal snapshot for clients to advance locally between anchors.
+    QJsonObject anchorJson(muse::midi::tick_t tick) const;
 
     muse::audio::secs_t lastSecs() const { return m_lastSecs; }
     muse::midi::tick_t lastTick() const { return m_lastTick; }

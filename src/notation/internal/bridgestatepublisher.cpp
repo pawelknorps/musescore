@@ -21,15 +21,26 @@
  */
 #include "bridgestatepublisher.h"
 
+#include <chrono>
 #include <cmath>
 
 #include "notation/inotation.h"
 #include "notation/imasternotation.h"
 #include "notation/inotationplayback.h"
+#include "notation/inotationelements.h"
+
+#include "engraving/dom/score.h"
+#include "engraving/types/fraction.h"
 
 using namespace mu::notation;
 
 static constexpr int POSITION_INTERVAL_MS = 33; // ~30 Hz
+
+static uint64_t steadyMicros()
+{
+    using namespace std::chrono;
+    return static_cast<uint64_t>(duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count());
+}
 
 BridgeStatePublisher::BridgeStatePublisher(const muse::modularity::ContextPtr& iocCtx, EventCallback onEvent)
     : muse::Contextable(iocCtx), m_onEvent(std::move(onEvent))
@@ -54,6 +65,7 @@ void BridgeStatePublisher::start()
     playbackController()->isPlayingChanged().onNotify(this, [this]() {
         m_onEvent(transportJson());
         m_onEvent(positionJson(m_lastSecs, m_lastTick));
+        m_onEvent(anchorJson(m_lastTick));
     });
 }
 
@@ -79,9 +91,30 @@ QJsonObject BridgeStatePublisher::positionJson(muse::audio::secs_t secs, muse::m
     };
 }
 
-QJsonObject BridgeStatePublisher::transportJson() const
+QJsonObject BridgeStatePublisher::anchorJson(muse::midi::tick_t tick) const
 {
-    QJsonValue loopFrom = QJsonValue::Null;
+    double bpm = 0.0;
+
+    const INotationPtr notation = globalContext()->currentNotation();
+    if (notation && notation->elements()) {
+        if (Score* score = notation->elements()->msScore()) {
+            bpm = score->tempo(Fraction::fromTicks(tick)).val * 60.0;
+        }
+    }
+    if (notation && notation->masterNotation()->playback()) {
+        bpm *= notation->masterNotation()->playback()->tempoMultiplier();
+    }
+
+    return QJsonObject {
+        { "type", "transport.anchor" },
+        { "host_ts_us", static_cast<qint64>(steadyMicros()) },
+        { "tick", static_cast<qint64>(tick) },
+        { "bpm", bpm },
+        { "playing", playbackController()->isPlaying() },
+    };
+}
+QJsonObject BridgeStatePublisher::transportJson() const
+{    QJsonValue loopFrom = QJsonValue::Null;
     QJsonValue loopTo = QJsonValue::Null;
     double speed = 1.0;
 

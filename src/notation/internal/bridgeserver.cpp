@@ -241,6 +241,7 @@ void BridgeServer::onMessage(int clientId, const QString& message)
     } else if (type == "transport.speed") {
         const double multiplier = std::clamp(request.value("multiplier").toDouble(1.0), 0.1, 3.0);
         dispatcher()->dispatch("playback-set-tempo-multiplier", muse::actions::ActionData::make_arg1<double>(multiplier));
+        broadcast(m_statePublisher->anchorJson(m_statePublisher->lastTick()));
     } else if (type == "mixer.set") {
         handleMixer(clientId, request);
     } else if (type == "metronome.set") {
@@ -304,6 +305,7 @@ void BridgeServer::handleSeek(int clientId, const QJsonObject& request)
     QJsonObject position = m_statePublisher->positionJson(clampedMs / 1000.0, tick);
     echoId(request, position);
     sendJson(clientId, position);
+    broadcast(m_statePublisher->anchorJson(tick));
 }
 
 void BridgeServer::handleLoop(int clientId, const QJsonObject& request)
