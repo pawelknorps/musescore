@@ -59,6 +59,7 @@ public:
 
     void onMidiEventReceived(const muse::midi::Event& event) override;
     muse::async::Channel<std::vector<const Note*> > notesReceived() const override;
+    muse::async::Channel<std::vector<LiveNote> > liveNotesChanged() const override;
 
     void onRealtimeAdvance() override;
 
@@ -107,6 +108,7 @@ private:
     INotationInteractionPtr m_notationInteraction;
     INotationUndoStackPtr m_undoStack;
     muse::async::Channel<std::vector<const Note*> > m_notesReceivedChannel;
+    muse::async::Channel<std::vector<LiveNote> > m_liveNotesChangedChannel;
     muse::async::Channel<MidiQuantizeDialogRequest> m_quantizeDialogChannel;
     int m_pendingMeasureTicks = 1920;
 
@@ -136,6 +138,7 @@ private:
     struct PlayingNote {
         bool isPreview = false;
         Note* note = nullptr;
+        int velocity = 0;
     };
 
     std::map<int, PlayingNote> m_playingNotes;

@@ -149,6 +149,11 @@ muse::async::Channel<std::vector<const Note*> > NotationMidiInput::notesReceived
     return m_notesReceivedChannel;
 }
 
+muse::async::Channel<std::vector<INotationMidiInput::LiveNote> > NotationMidiInput::liveNotesChanged() const
+{
+    return m_liveNotesChangedChannel;
+}
+
 void NotationMidiInput::onRealtimeAdvance()
 {
     if (!isNoteInputMode()) {
@@ -198,6 +203,7 @@ void NotationMidiInput::doProcessEvents()
 
     std::vector<const Note*> notesOn;
     std::vector<int> notesOff;
+    std::vector<LiveNote> liveOn;
     ControllerEventMap controllers;
 
     bool isRecordingNow = (m_recordState != RecordingModeState::Inactive);
@@ -233,9 +239,16 @@ void NotationMidiInput::doProcessEvents()
                     previewVel = std::max(96, std::min(127, static_cast<int>(std::round(previewVel * 1.25))));
                 }
                 note->setUserVelocity(previewVel);
-                m_playingNotes[note->pitch()] = { isSoundPreview, note };
+                m_playingNotes[note->pitch()] = { isSoundPreview, note, previewVel };
             }
             notesOn.push_back(note);
+
+            if (opcode == muse::midi::Event::Opcode::NoteOn && event.velocity7() > 0) {
+                const staff_idx_t staffIdx = note->staffIdx();
+                const uint64_t trackId = (sc && staffIdx < sc->nstaves())
+                                         ? sc->staff(staffIdx)->part()->id().toUint64() : 0;
+                liveOn.push_back({ static_cast<int>(event.note()), static_cast<int>(event.velocity7()), trackId, true });
+            }
         }
 
         const bool chord = i != 0;
@@ -279,6 +292,10 @@ void NotationMidiInput::doProcessEvents()
             }
         }
         m_notesReceivedChannel.send(notesOn);
+
+        if (!liveOn.empty()) {
+            m_liveNotesChangedChannel.send(liveOn);
+        }
     }
 
     if (!notesOff.empty()) {
@@ -525,6 +542,7 @@ void NotationMidiInput::releasePlayingNotes(const std::vector<int>& pitches)
 {
     std::vector<const EngravingItem*> notesOff;
     std::vector<Note*> notesToDelete;
+    std::vector<LiveNote> liveOff;
 
     const staff_idx_t staffIdx = score()->inputState().staffIdx();
     const bool useWrittenPitch = configuration()->midiUseWrittenPitch().val;
@@ -540,6 +558,10 @@ void NotationMidiInput::releasePlayingNotes(const std::vector<int>& pitches)
         Note* note = it->second.note;
         note->setUserVelocity(0);
 
+        const Part* part = note->part();
+        liveOff.push_back({ static_cast<int>(nval.pitch), it->second.velocity,
+                            part ? part->id().toUint64() : 0, false });
+
         notesOff.push_back(note);
 
         if (it->second.isPreview) {
@@ -550,6 +572,11 @@ void NotationMidiInput::releasePlayingNotes(const std::vector<int>& pitches)
     }
 
     playbackController()->playElements(notesOff, makeNoteOffParams(), true /*isMidi*/);
+
+    if (!liveOff.empty()) {
+        m_liveNotesChangedChannel.send(liveOff);
+    }
+
     muse::DeleteAll(notesToDelete);
 }
 

@@ -36,8 +36,16 @@ class INotationMidiInput
 public:
     virtual ~INotationMidiInput() = default;
 
+    struct LiveNote {
+        int pitch = 0;
+        int velocity = 0;
+        uint64_t trackId = 0;
+        bool on = false;
+    };
+
     virtual void onMidiEventReceived(const muse::midi::Event& event) = 0;
     virtual muse::async::Channel<std::vector<const Note*> > notesReceived() const = 0;
+    virtual muse::async::Channel<std::vector<LiveNote> > liveNotesChanged() const = 0;
 
     virtual void onRealtimeAdvance() = 0;
 
