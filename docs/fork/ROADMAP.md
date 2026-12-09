@@ -13,7 +13,13 @@ smoke-tested before the next starts.
 
 ## P1 — in flight
 
-1. `harvest/upstream-4.7.8` — 12 upstream open PRs applied one commit each. Priority order and
+0. **Assemble `fork/experimental` on the chosen base** — the single next action:
+   - recorder from `perotinus77` (squash-import the `src/` delta, author metadata preserved;
+     drop README/icon/CI/branding commits),
+   - `harvest/upstream-4.7.8` minus the inert `#34030`,
+   - `flappix` MCP transport patch (26 files, +517/−33, applies clean in this range).
+   Resolve the single expected `notationmidiinput.cpp` clash once.
+1. `harvest/upstream-4.7.8` — 10 upstream open PRs applied one commit each. Priority order and
    abort rules in `UPSTREAM-INTAKE.md`. Must-have: **#35968** (do not keep MIDI velocity on notes
    entered in real-time mode), **#34294** (pedal release gap), **#34796** (section-break pauses,
    based on the 4.7 branch).
@@ -22,6 +28,7 @@ smoke-tested before the next starts.
    `releasePlayingNotes`; `PianoKeyboardController` already subscribes to the notation layer.
    Constraint: preview `Note*` objects are transient and deleted on note-off — transport plain
    `{pitch, velocity, trackId}` values only.
+3. **`seek` / `playbackPosition`** + live-note push over the bridge (missing from `flappix`).
 
 ## P2 — correctness harness
 
@@ -52,6 +59,16 @@ Extracted designs, not code: `cadenza` (advisory validator, asymmetric onset win
 set), `pianobooster-ng` (`FollowYouTracker`, pause-on-miss / resume-on-chord, `tieBack()` exclusion),
 `musescore-piano-practice` (`/target` polling contract). Implementable mostly in the bridge; only
 pause/resume, MIDI-in and note colouring need native code.
+
+## P5 — out-of-tree fast lane (after the four primitives exist)
+
+No C++ required; each is days, not months:
+
+- **AI edit-and-listen loop**: `mcp-musescore` (73 tools) + transport/seek → edit score, seek to bar,
+  play, evaluate, refine.
+- **External piano roll / MIDI editor** synced over the bridge — replaces the 6–12 month in-tree
+  effort and has nothing to unwind when upstream ships its own.
+- **Practice / follow-you mode** consuming the live note stream + `seek`/pause (designs in `HARVEST.md`).
 
 ## Watch list (no work)
 

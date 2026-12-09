@@ -3,6 +3,30 @@
 Position: **yes, but as a patch-stack fork, not an architecture fork.** The goal is to run ahead of
 upstream in a few areas, not to become a second product.
 
+## Priority: new quality and functionality fast
+
+Maintenance is a constraint, not the objective. Two defaults are therefore flipped:
+
+1. **5.0-dev (`main`) is a real candidate**, not just a canary. If `future/upstream-main` compiles and
+   launches, we inherit 4,323 commits of upstream work (5.0 engine, automation, later playback/layout
+   fixes) now instead of waiting for a 2027 tag. We pin to a known-good `upstream/main` SHA and bump
+   only when we want new upstream features. Fallback to 4.7.8 if 5.0-dev is crashy or breaks the
+   recorder. (Experiment status: the recorder delta applied to `9d24320b1b` as one commit
+   `e0a6ac146d`; build pending.)
+2. **Only four primitives live in-tree.** Everything else is built outside the C++/Qt/Ninja loop:
+
+| In-tree primitive | Why it must be C++ |
+|---|---|
+| Realtime MIDI recorder (perotinus77 import) | writes the score, needs undo/redo |
+| Live note stream + keyboard highlight | needs MIDI-in + playback state |
+| Transport / seek / mixer actions | reaches `PlaybackController` |
+| Event/state bridge (WS/HTTP push of played notes + cursor) | source of the live stream |
+
+Everything above them — AI edit-and-listen loops, external piano roll / MIDI editor, practice /
+follow-you mode, MCP orchestration — is TypeScript/Python/Web against the bridge. That is where
+"fast" comes from: no recompile, no rebase conflict, and nothing to unwind when upstream ships its
+own piano roll.
+
 ## Base policy (measured, 2026-12-09)
 
 | Candidate | Facts | Verdict |
