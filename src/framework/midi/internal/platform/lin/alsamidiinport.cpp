@@ -39,6 +39,18 @@ struct muse::midi::AlsaMidiInPort::Alsa {
 using namespace muse;
 using namespace muse::midi;
 
+//! ALSA sequencer real-time stamps are CLOCK_MONOTONIC timespecs, the same clock as
+//! std::chrono::steady_clock on Linux. Only valid when the port requests real, absolute
+//! timestamping (see connect()); otherwise the field holds an unrelated tick counter.
+static uint64_t alsaTimeToSteadyMicros(const snd_seq_event_t* ev)
+{
+    const auto& t = ev->time.time;
+    if (t.tv_sec == 0 && t.tv_nsec == 0) {
+        return 0;
+    }
+    return static_cast<uint64_t>(t.tv_sec) * 1000000ull + static_cast<uint64_t>(t.tv_nsec) / 1000ull;
+}
+
 void AlsaMidiInPort::init()
 {
     m_alsa = std::make_shared<Alsa>();
@@ -172,9 +184,22 @@ Ret AlsaMidiInPort::connect(const MidiDeviceID& deviceID)
             return make_ret(Err::MidiFailedConnect, "failed create port");
         }
 
+        //! Ask the sequencer to stamp events with absolute CLOCK_MONOTONIC time so the
+        //! bridge can carry a driver timestamp; tick stamps cannot be mapped to steady time.
+        snd_seq_port_info_t* pinfo;
+        snd_seq_port_info_alloca(&pinfo);
+        if (snd_seq_get_port_info(m_alsa->midiIn, port, pinfo) == 0) {
+            snd_seq_port_info_set_timestamping(pinfo, SND_SEQ_TIME_STAMP_REAL | SND_SEQ_TIME_MODE_ABS);
+            snd_seq_port_info_set_timestamp_queue(pinfo, 0);
+            m_realTimestamps = (snd_seq_set_port_info(m_alsa->midiIn, port, pinfo) == 0);
+        }
+        if (!m_realTimestamps) {
+            LOGW() << "ALSA: real timestamps unavailable, MIDI driver timestamp will be 0";
+        }
+
         m_alsa->client = deviceParams.at(1);
         m_alsa->port = deviceParams.at(2);
-        err = snd_seq_connect_from(m_alsa->midiIn, 0, m_alsa->client, m_alsa->port);
+        err = snd_seq_connect_from(m_alsa->midiIn, port, m_alsa->client, m_alsa->port);
         if (err < 0) {
             return make_ret(Err::MidiFailedConnect,  "failed connect, err: " + std::string(snd_strerror(err)));
         }
@@ -209,6 +234,7 @@ void AlsaMidiInPort::disconnect()
     m_alsa->port = -1;
     m_alsa->midiIn = nullptr;
     m_deviceID.clear();
+    m_realTimestamps = false;
 }
 
 bool AlsaMidiInPort::isConnected() const
@@ -339,6 +365,7 @@ void AlsaMidiInPort::doProcess()
 
         e = e.toMIDI20();
         if (e) {
+            e.setTimestamp(m_realTimestamps ? alsaTimeToSteadyMicros(ev) : 0);
             m_eventReceived.send(static_cast<tick_t>(ev->time.tick), e);
         }
 

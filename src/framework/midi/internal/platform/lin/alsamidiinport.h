@@ -73,6 +73,7 @@ private:
     mutable std::mutex m_devicesMutex;
 
     async::Channel<tick_t, Event > m_eventReceived;
+    bool m_realTimestamps = false;
 };
 }
 

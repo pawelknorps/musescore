@@ -33,6 +33,16 @@
 using namespace muse;
 using namespace muse::midi;
 
+//! CoreMIDI timestamps are raw mach_absolute_time ticks. Convert to the steady_clock
+//! microsecond epoch used across the bridge (mach_absolute_time is the same clock).
+static uint64_t hostTimeToSteadyMicros(uint64_t hostTime)
+{
+    if (hostTime == 0) {
+        return 0;
+    }
+    return static_cast<uint64_t>(AudioConvertHostTimeToNanos(hostTime) / 1000ull);
+}
+
 //#define DEBUG_COREMIDIINPORT
 #ifdef DEBUG_COREMIDIINPORT
 #define LOG_MIDI_D LOGD
@@ -214,6 +224,7 @@ void CoreMidiInPort::initCore()
 
                     if (e) {
                         LOG_MIDI_D() << "Received midi message: " << e.to_string();
+                        e.setTimestamp(hostTimeToSteadyMicros(packet->timeStamp));
                         m_eventReceived.send((tick_t)packet->timeStamp, e);
                     }
                     pos += messageWordCount;
@@ -249,6 +260,7 @@ void CoreMidiInPort::initCore()
                     e = e.toMIDI20();
                     if (e) {
                         LOG_MIDI_D() << "Converted to midi 2.0 midi message: " << e.to_string();
+                        e.setTimestamp(hostTimeToSteadyMicros(packet->timeStamp));
                         m_eventReceived.send((tick_t)packet->timeStamp, e);
                     }
                     pos += msgLen;

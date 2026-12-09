@@ -49,6 +49,9 @@ public:
         //! here: the platform MIDI tick is not exposed to this layer.
         uint64_t tMidiCb = 0;
         uint64_t tBridgeEmit = 0;
+        //! Driver timestamp: monotonic microseconds (steady_clock epoch) captured by the
+        //! platform MIDI backend at packet arrival. 0 when the backend cannot supply one.
+        uint64_t tDriver = 0;
     };
 
     virtual void onMidiEventReceived(const muse::midi::Event& event) = 0;

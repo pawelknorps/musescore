@@ -143,6 +143,7 @@ private:
         Note* note = nullptr;
         int velocity = 0;
         uint64_t tMidiCb = 0;
+        uint64_t tDriver = 0;
     };
 
     std::map<int, PlayingNote> m_playingNotes;

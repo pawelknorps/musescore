@@ -173,8 +173,11 @@ void BridgeServer::bindNotation()
                 { "velocity", note.velocity },
                 { "on", note.on },
                 { "trackId", static_cast<qint64>(note.trackId) },
-                //! NOTE Monotonic microseconds. No t_driver: the MIDI abstraction does
-                //! not expose an OS packet timestamp to the notation path.
+                //! NOTE All timestamps are monotonic microseconds (steady_clock epoch).
+                //! t_driver is the OS packet timestamp normalised by the MIDI backend (0 if
+                //! the backend cannot supply one); t_midi_cb is stamped on entry to the
+                //! notation MIDI path; t_bridge_emit when the frame is handed to the socket.
+                { "t_driver", static_cast<qint64>(note.tDriver) },
                 { "t_midi_cb", static_cast<qint64>(note.tMidiCb) },
                 { "t_bridge_emit", static_cast<qint64>(steadyMicros()) },
             });

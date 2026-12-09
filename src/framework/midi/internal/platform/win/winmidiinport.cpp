@@ -24,6 +24,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <mmsystem.h>
+#include <chrono>
 
 #ifdef ERROR
 #undef ERROR
@@ -43,6 +44,21 @@ struct muse::midi::WinMidiInPort::Win {
 
 using namespace muse;
 using namespace muse::midi;
+
+//! WinMM's dwParam2 is a millisecond stamp from timeGetTime(). Map it onto the
+//! steady_clock microsecond epoch by measuring the offset now (wrap-safe subtraction).
+static uint64_t winTimeToSteadyMicros(tick_t ms)
+{
+    if (ms == 0) {
+        return 0;
+    }
+    const uint64_t steadyNow = static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::microseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count());
+    const uint32_t elapsedMs = static_cast<uint32_t>(timeGetTime()) - static_cast<uint32_t>(ms);
+    const uint64_t elapsedUs = static_cast<uint64_t>(elapsedMs) * 1000ull;
+    return steadyNow > elapsedUs ? steadyNow - elapsedUs : 0;
+}
 
 namespace wmidi_prv {
 static std::string errorString(MMRESULT ret)
@@ -153,6 +169,7 @@ void WinMidiInPort::doProcess(uint32_t message, tick_t tick)
 {
     auto e = Event::fromMidi10Package(message).toMIDI20();
     if (e) {
+        e.setTimestamp(winTimeToSteadyMicros(tick));
         m_eventReceived.send(tick, e);
     }
 }
@@ -160,7 +177,8 @@ void WinMidiInPort::doProcess(uint32_t message, tick_t tick)
 void WinMidiInPort::doProcessLongData(uint8_t* data, size_t size, tick_t tick)
 {
     std::vector<Event> events = Event::fromMidi10SysExBytes(data, size);
-    for (const Event& e : events) {
+    for (Event& e : events) {
+        e.setTimestamp(winTimeToSteadyMicros(tick));
         m_eventReceived.send(tick, e);
     }
 }

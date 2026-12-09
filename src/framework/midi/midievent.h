@@ -108,6 +108,11 @@ struct Event {
     //! 4.8.1 NOOP Utility message
     static Event NOOP() { return Event(); }
 
+    //! Platform driver timestamp, normalised by the backend to std::chrono::steady_clock
+    //! microseconds. 0 means the backend could not supply one (or the event was synthesised).
+    uint64_t timestamp() const { return m_timestamp; }
+    void setTimestamp(uint64_t microseconds) { m_timestamp = microseconds; }
+
     //! from standard MIDI1.0 (specification 1996)
     static Event fromMidi10Package(uint32_t data)
     {
@@ -882,6 +887,11 @@ struct Event {
         }
         default: break;
         }
+
+        //! Propagate the platform timestamp to every derived MIDI 1.0 event.
+        for (Event& e : events) {
+            e.m_timestamp = m_timestamp;
+        }
         return events;
     }
 
@@ -969,6 +979,7 @@ struct Event {
         }
         default: break;
         }
+        event.m_timestamp = m_timestamp;
         return event;
     }
 
@@ -1237,6 +1248,7 @@ private:
     }
 
     std::array<uint32_t, 4> m_data = { { 0, 0, 0, 0 } };
+    uint64_t m_timestamp = 0;
 };
 }
 

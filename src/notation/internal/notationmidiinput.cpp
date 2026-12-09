@@ -251,7 +251,7 @@ void NotationMidiInput::doProcessEvents()
                 }
                 note->setUserVelocity(previewVel);
                 const uint64_t tMidiCb = i < m_eventTimesQueue.size() ? m_eventTimesQueue.at(i) : 0;
-                m_playingNotes[note->pitch()] = { isSoundPreview, note, previewVel, tMidiCb };
+                m_playingNotes[note->pitch()] = { isSoundPreview, note, previewVel, tMidiCb, event.timestamp() };
             }
             notesOn.push_back(note);
 
@@ -260,7 +260,7 @@ void NotationMidiInput::doProcessEvents()
                 const uint64_t trackId = (sc && staffIdx < sc->nstaves())
                                          ? sc->staff(staffIdx)->part()->id().toUint64() : 0;
                 liveOn.push_back({ static_cast<int>(event.note()), static_cast<int>(event.velocity7()), trackId, true,
-                                   i < m_eventTimesQueue.size() ? m_eventTimesQueue.at(i) : 0 });
+                                   i < m_eventTimesQueue.size() ? m_eventTimesQueue.at(i) : 0, 0, event.timestamp() });
             }
         }
 
@@ -575,7 +575,7 @@ void NotationMidiInput::releasePlayingNotes(const std::vector<int>& pitches)
 
         const Part* part = note->part();
         liveOff.push_back({ static_cast<int>(nval.pitch), it->second.velocity,
-                            part ? part->id().toUint64() : 0, false, it->second.tMidiCb });
+                            part ? part->id().toUint64() : 0, false, it->second.tMidiCb, 0, it->second.tDriver });
 
         notesOff.push_back(note);
 
