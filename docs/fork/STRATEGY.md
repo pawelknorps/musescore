@@ -54,7 +54,8 @@ Phases are gated. Do not start the next until the previous acceptance criteria h
 
 **2b — close unverified edges in one pass.** Physical MIDI test for `liveNote` latency and keyboard
 feedback; chunked score dumps stress-tested on large orchestral/big-band scores; Link wired into the
-practice metronome.
+practice metronome. The seam work this unlocks — instrumentation, anchors, `score_rev`, NDJSON, the
+8766-served UI bundle — is specified in [`SEAM-EXTENSIONS.md`](SEAM-EXTENSIONS.md).
 
 **2c — prune the MCP surface.** 87 tools inflate token overhead and maintenance. Group into ~15–20
 high-leverage composites as the default profile; demote primitives to an `advanced` namespace.
