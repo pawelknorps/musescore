@@ -1,0 +1,62 @@
+# Bridge protocol (draft v0)
+
+Contract between MuseScore (in-tree primitives) and everything out-of-tree (MCP bridge, piano roll,
+practice mode). Transport: **WebSocket**, JSON text frames, one connection per client. Everything is
+`{"type": ..., ...}`. Unknown types are ignored, not fatal. Draft: Cut 1 of the piano roll depends on
+`score`, `position`, `liveNote`, `seek`.
+
+## Client → server (requests)
+
+| type | fields | purpose |
+|---|---|---|
+| `hello` | `client`, `protocol` | handshake; server replies `hello` + `score` |
+| `score.get` | — | request full score dump |
+| `transport.play` / `transport.stop` | — | transport control |
+| `transport.seek` | `ms` (int, microseconds preferred) | scrub/seek; server replies `position` |
+| `transport.loop` | `fromMs`, `toMs` or `null` to clear | loop selection |
+| `transport.speed` | `multiplier` (0.25–2.0) | playback speed |
+| `mixer.set` | `trackId`, `mute`, `solo`, `volume` | per-instrument mix |
+| `metronome.set` | `enabled` | metronome on/off |
+
+Requests are fire-and-forget unless the type defines a reply. `seek` must be idempotent and clamped
+to the score range.
+
+## Server → client (events)
+
+| type | fields | purpose |
+|---|---|---|
+| `hello` | `app`, `version`, `protocol` | handshake reply |
+| `score` | `division`, `measures`, `notes[]`, `tracks[]` | full dump after `hello`/`score.get` |
+| `position` | `ms`, `tick`, `bar`, `beat`, `playing` | ~30 Hz while playing, plus on seek |
+| `liveNote` | `pitch` (0–127), `velocity` (1–127), `on` (bool), `trackId`, `staff` | realtime MIDI input / preview |
+| `transport` | `playing`, `loopFromMs`, `loopToMs`, `speed` | state changes |
+| `error` | `code`, `message` | recoverable protocol errors |
+
+### `score` note shape
+
+```json
+{ "id": "n42", "pitch": 60, "startTick": 960, "durationTicks": 480,
+  "startMs": 1000, "durationMs": 500, "voice": 0, "staff": 0, "trackId": 1,
+  "hand": "right", "velocity": 80 }
+```
+
+- `startTick`/`durationTicks` are authoritative (tempo-independent); `startMs`/`durationMs` are a
+  convenience computed from the current tempo map and must be recomputed when tempo changes.
+- `id` is opaque and only stable within one `score` dump. Cut 1 must not rely on it for edits;
+  Cut 2 needs a stability guarantee from the server (todo before editing ships).
+- `hand` is `"right" | "left" | null` (null when the stave is not part of a piano-like instrument).
+
+## Requirements on the MuseScore side (in-tree primitives)
+
+1. `liveNote` comes from `INotationMidiInput` (`liveNotesChanged`), not from `originEvents` — it must
+   fire for notes being recorded, before they are written to the score.
+2. `position` must be emitted from playback position changes, not polled by the client; 30 Hz is
+   plenty and more is wasted.
+3. `seek` maps to the playback controller seek; the reply `position` confirms the clamp.
+4. The dump must not block the UI thread for large scores — chunk `score.notes` if >50k notes.
+
+## Security
+
+Bind to `127.0.0.1` only, require a token in the `hello` frame (generated at app start, written to a
+local file the bridge reads), and check the `Origin` header. A localhost WebSocket without a token
+lets any web page drive the editor.
