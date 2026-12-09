@@ -22,6 +22,8 @@
 
 #pragma once
 
+#include <cstdint>
+
 #include "async/channel.h"
 
 #include "notationtypes.h"
@@ -41,6 +43,12 @@ public:
         int velocity = 0;
         uint64_t trackId = 0;
         bool on = false;
+        //! Monotonic microseconds (steady_clock epoch). tMidiCb is stamped when the
+        //! event first enters the MIDI/notation path; tBridgeEmit is filled in by the
+        //! bridge when the frame is handed to the socket. There is no driver timestamp
+        //! here: the platform MIDI tick is not exposed to this layer.
+        uint64_t tMidiCb = 0;
+        uint64_t tBridgeEmit = 0;
     };
 
     virtual void onMidiEventReceived(const muse::midi::Event& event) = 0;

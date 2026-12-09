@@ -115,6 +115,8 @@ private:
 
     QTimer m_processTimer;
     std::vector<muse::midi::Event> m_eventsQueue;
+    //! Parallel to m_eventsQueue: monotonic microseconds when each event was first seen.
+    std::vector<uint64_t> m_eventTimesQueue;
 
     QTimer m_realtimeTimer;
     QTimer m_extendNoteTimer;
@@ -140,6 +142,7 @@ private:
         bool isPreview = false;
         Note* note = nullptr;
         int velocity = 0;
+        uint64_t tMidiCb = 0;
     };
 
     std::map<int, PlayingNote> m_playingNotes;

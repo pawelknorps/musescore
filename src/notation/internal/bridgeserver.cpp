@@ -22,6 +22,7 @@
 #include "bridgeserver.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 
 #include <QCoreApplication>
@@ -54,6 +55,12 @@ using namespace mu::engraving;
 
 static constexpr int DEFAULT_PORT = 8766;
 static constexpr int SCORE_CHUNK_SIZE = 50000;
+
+static uint64_t steadyMicros()
+{
+    using namespace std::chrono;
+    return static_cast<uint64_t>(duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count());
+}
 
 static QString generateToken()
 {
@@ -166,6 +173,10 @@ void BridgeServer::bindNotation()
                 { "velocity", note.velocity },
                 { "on", note.on },
                 { "trackId", static_cast<qint64>(note.trackId) },
+                //! NOTE Monotonic microseconds. No t_driver: the MIDI abstraction does
+                //! not expose an OS packet timestamp to the notation path.
+                { "t_midi_cb", static_cast<qint64>(note.tMidiCb) },
+                { "t_bridge_emit", static_cast<qint64>(steadyMicros()) },
             });
         }
     });
