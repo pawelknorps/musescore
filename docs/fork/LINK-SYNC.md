@@ -181,6 +181,29 @@ it does not change the phase-1 transport contract.
 
 User sees: phase 1 is a checkbox and a tempo field that says "(Link)". Phase 2 does not exist.
 
+## Phase 2 — Link Audio spike (1–2 weeks)
+
+Sink-only, one-way: MuseScore announces an outgoing audio channel. The spike does **not** implement
+incoming `LinkAudioSource` peer resampling — we publish, we do not pull.
+
+- **Data path.** The audio callback pushes stereo float frames into a lock-free SPSC queue. Float→int16
+  conversion and `commit` happen on the Link thread, so the render callback never blocks and never
+  allocates.
+- **Beat alignment.** Each buffer carries the beat position at buffer start, taken from session state,
+  so peers can align audio to the beat timeline.
+- **Monitoring.** Mute MuseScore's direct hardware output while streaming, otherwise the user hears the
+  part twice; monitor through the DAW.
+- **Non-goals for the spike.** Per-stem channels, incoming audio, resampling, scrub/arrangement sync,
+  Windows/Linux parity.
+
+**Dependency note.** The exact `LinkAudioSink` API and which Link tag first provides it are being
+verified against our vendored `Link-4.1.1` — API to be confirmed from the vendored header. Do not treat
+any signature here as final, and do not assume version-specific behaviour of any Ableton Live release;
+that must be verified against Ableton's documentation.
+
+User sees: nothing until the spike lands; if it ships, an opt-in outgoing channel and a muted local
+monitor.
+
 ## Decision summary
 
 | # | Decision | User-visible consequence |

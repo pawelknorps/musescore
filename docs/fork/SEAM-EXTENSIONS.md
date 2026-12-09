@@ -125,6 +125,20 @@ the listener refuses connections on a non-loopback address.
 
 **Does not.** No HTTPS, no remote access, no dev server in production, no config UI, no second port.
 
+## Guardrails
+
+**Token bootstrap for the 8766-served bundle.** The WebSocket token must not be baked into static JS.
+Serve a `Cache-Control: no-store` bootstrap response carrying a fresh per-launch token, so a stale
+browser tab cannot reconnect to a restarted app and mutate a different score. Consequence: reloading a
+stale tab requires re-fetching the bootstrap; a tab with only the cached bundle has no usable token.
+
+**One monotonic clock domain.** `t_driver`, `t_midi_cb`, `t_bridge_emit` all sample the OS monotonic
+clock (`mach_absolute_time` / `CLOCK_MONOTONIC` / `QueryPerformanceCounter`) — the same domain Link
+queries — never wall-clock, which can jump under NTP. `t_client_recv` is stamped by the consumer in the
+browser's `performance.now()` domain and must be interpreted with an offset, not compared directly.
+Consequence: emit→recv cannot be subtracted without a measured offset; the four-hop report must list
+that offset rather than silently mixing domains.
+
 ## Order of work
 
 1. **Instrumentation first** — it decides the rest; the four-hop probe tells us whether anchors, the
