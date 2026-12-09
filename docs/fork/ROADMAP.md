@@ -46,6 +46,9 @@ Only after the capture→edit loop is signed and stable:
 - Dual export (notation + performance MIDI).
 - Link Audio.
 - Score-following.
+- VST3 expression (articulation keyswitches, CC dynamics) — decision record:
+  [`EXPRESSION-MAPS.md`](EXPRESSION-MAPS.md); parked behind Link Audio verification, Pass A/B and the
+  first signed build.
 
 ## Watch list (no work)
 
