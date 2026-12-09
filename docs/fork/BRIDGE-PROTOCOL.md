@@ -60,3 +60,10 @@ to the score range.
 Bind to `127.0.0.1` only, require a token in the `hello` frame (generated at app start, written to a
 local file the bridge reads), and check the `Origin` header. A localhost WebSocket without a token
 lets any web page drive the editor.
+
+## One server, many clients
+
+The server lives **inside MuseScore** and is the only implementation. Clients connect directly:
+`mcp-musescore` (agent tooling) and `musescore-pianoroll` (visual editor). A client may relay events
+to other clients, but never opens its own listening socket for MuseScore state. Any second server is
+a bug, not a feature.

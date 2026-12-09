@@ -3,6 +3,26 @@
 Position: **yes, but as a patch-stack fork, not an architecture fork.** The goal is to run ahead of
 upstream in a few areas, not to become a second product.
 
+## Source policy (decided 2026-12-09)
+
+**C++ stealing is closed.** The two clean, high-leverage imports are done: `perotinus77` (recorder)
+and `flappix` (transport actions). Every other C++ fork in the audit is a net loss — composer
+(210k lines, custom DOM), Nytsai (4.6.5, custom `.msdz`), Celeste (GPLv2, legally incompatible).
+More C++ forks mean more conflicts, not more features.
+
+**Visual/UI work is stolen from MIT TypeScript projects**, not written from scratch:
+
+| Source | Licence | Use |
+|---|---|---|
+| `ryohey/signal` (2.4k★, active 2026-11-23) | MIT | tick↔pixel math, note renderer, playhead/selection interaction, zoom/scroll model |
+| `caribeedu/cadenza` | MIT | practice-mode matching: `[-0.82·tol, +1.38·tol]` onset window + consumed-note set |
+
+Adapted files carry an MIT attribution header and a `Source:` note; we do not vendor whole apps.
+
+**One bridge, one server.** The WebSocket server lives inside MuseScore. `mcp-musescore` and the
+piano roll are both clients; the MCP server may relay events, but never stands up a second server.
+That keeps the C++ work to exactly one implementation.
+
 ## Priority: new quality and functionality fast
 
 Maintenance is a constraint, not the objective. Two defaults are therefore flipped:

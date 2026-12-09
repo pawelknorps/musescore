@@ -143,3 +143,14 @@ not the expectations.
 - 5.0 (H2 2027): web/mobile, AI — no piano roll. "Later in 2027" is the first mention.
 - `#14428` (keyboard shows played notes) is P2, open since 2022; upstream declined the 2024 design
   for performance/architecture reasons, then never scheduled the replacement.
+
+## 5. Closed chapters (do not revisit)
+
+- **C++ fork stealing is closed.** Only `perotinus77` (recorder) and `flappix` (transport actions)
+  were taken. `composer`, `Nytsai`, `Celeste` stay reference-only — every extra C++ fork buys
+  conflicts, not features.
+- **UI is not written from scratch.** MIT TypeScript sources: `ryohey/signal` (2,418★, MIT, active
+  2026-11-23) for tick↔pixel math, note rendering, playhead/selection and zoom model;
+  `caribeedu/cadenza` (MIT) for the practice matching window and consumed-note set.
+- **One bridge server**, inside MuseScore. `mcp-musescore` and `musescore-pianoroll` are clients; the
+  MCP server may relay events but never stands up a second endpoint.
