@@ -571,6 +571,9 @@ bool propertyLinkSameScore(Pid id)
 {
     assert(id < Pid::END);
     switch (id) {
+    case Pid::BARLINE_SPAN:
+    case Pid::BARLINE_SPAN_FROM:
+    case Pid::BARLINE_SPAN_TO:
     case Pid::STAFF_BARLINE_SPAN:
     case Pid::STAFF_BARLINE_SPAN_FROM:
     case Pid::STAFF_BARLINE_SPAN_TO:
