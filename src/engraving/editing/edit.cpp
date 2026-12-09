@@ -1429,6 +1429,27 @@ bool Score::rewriteMeasures(Measure* fm, const Fraction& ns, staff_idx_t staffId
 }
 
 //---------------------------------------------------------
+//   applyTimeSigProperties
+//    Each property changes one field, so recording order does not
+//    matter. Strings are emptied for symbol types so that replacing
+//    an existing time signature leaves no hidden text.
+//---------------------------------------------------------
+
+static void applyTimeSigProperties(TimeSig* target, const TimeSig* source)
+{
+    const bool normal = source->timeSigType() == TimeSigType::NORMAL;
+    target->undoChangeProperty(Pid::SHOW_COURTESY, source->showCourtesySig());
+    target->undoChangeProperty(Pid::TIMESIG, source->sig());
+    target->undoChangeProperty(Pid::TIMESIG_TYPE, static_cast<int>(source->timeSigType()));
+    target->undoChangeProperty(Pid::NUMERATOR_STRING, normal ? source->numeratorString() : String());
+    target->undoChangeProperty(Pid::DENOMINATOR_STRING, normal ? source->denominatorString() : String());
+    target->undoChangeProperty(Pid::TIMESIG_STRETCH, source->stretch());
+    target->undoChangeProperty(Pid::GROUP_NODES, source->groups().nodes());
+    target->setSelected(false);
+    target->setDropTarget(false);
+}
+
+//---------------------------------------------------------
 //   cmdAddTimeSig
 //
 //    Add or change time signature at measure in response
@@ -1519,15 +1540,7 @@ void Score::cmdAddTimeSig(Measure* fm, staff_idx_t staffIdx, TimeSig* ts, bool l
                 if (!nsig) {
                     continue;
                 }
-                nsig->undoChangeProperty(Pid::SHOW_COURTESY, ts->showCourtesySig());
-                nsig->undoChangeProperty(Pid::TIMESIG, ts->sig());
-                nsig->undoChangeProperty(Pid::TIMESIG_TYPE, int(ts->timeSigType()));
-                nsig->undoChangeProperty(Pid::NUMERATOR_STRING, ts->numeratorString());
-                nsig->undoChangeProperty(Pid::DENOMINATOR_STRING, ts->denominatorString());
-                nsig->undoChangeProperty(Pid::TIMESIG_STRETCH, ts->stretch());
-                nsig->undoChangeProperty(Pid::GROUP_NODES, ts->groups().nodes());
-                nsig->setSelected(false);
-                nsig->setDropTarget(false);
+                applyTimeSigProperties(nsig, ts);
             }
         }
     } else {
@@ -1596,18 +1609,7 @@ void Score::cmdAddTimeSig(Measure* fm, staff_idx_t staffIdx, TimeSig* ts, bool l
                         }
                     }
                 } else {
-                    nsig->undoChangeProperty(Pid::SHOW_COURTESY, ts->showCourtesySig());
-                    nsig->undoChangeProperty(Pid::TIMESIG_TYPE, int(ts->timeSigType()));
-                    nsig->undoChangeProperty(Pid::TIMESIG, ts->sig());
-                    nsig->undoChangeProperty(Pid::NUMERATOR_STRING, ts->numeratorString());
-                    nsig->undoChangeProperty(Pid::DENOMINATOR_STRING, ts->denominatorString());
-
-                    // HACK do it twice to accommodate undo
-                    nsig->undoChangeProperty(Pid::TIMESIG_TYPE, int(ts->timeSigType()));
-                    nsig->undoChangeProperty(Pid::TIMESIG_STRETCH, ts->stretch());
-                    nsig->undoChangeProperty(Pid::GROUP_NODES, ts->groups().nodes());
-                    nsig->setSelected(false);
-                    nsig->setDropTarget(false);                 // DEBUG
+                    applyTimeSigProperties(nsig, ts);
                 }
 
                 if (score->isMaster()) {

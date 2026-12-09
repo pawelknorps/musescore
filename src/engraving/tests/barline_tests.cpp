@@ -533,13 +533,13 @@ TEST_F(Engraving_BarlineTests, dropEndRepeatRestoresBarline)
 
     // drop an end repeat onto the measure, as from the palette
     EditData dropData(0);
-    BarLine* endRepeat = Factory::createBarLine(score->dummy());
+    BarLine* endRepeat = Factory::createBarLine(score->dummy()->segment());
     endRepeat->setBarLineType(BarLineType::END_REPEAT);
     dropData.dropElement = endRepeat;
     dropData.track = 0;
 
     score->startCmd(TranslatableString::untranslatable("Engraving barline tests"));
-    m->drop(score->transactionManager()->currentOrDummyTransaction(), dropData);
+    m->drop(dropData);
     score->endCmd();
     ASSERT_TRUE(m->repeatEnd());
     ASSERT_EQ(m->endBarLineType(), BarLineType::END_REPEAT);
