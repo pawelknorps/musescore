@@ -49,7 +49,6 @@ class NoteInputPreferencesModel : public QObject, public muse::Contextable, publ
 
     Q_PROPERTY(bool useLegacyEnharmonicShortcuts READ useLegacyEnharmonicShortcuts WRITE setUseLegacyEnharmonicShortcuts
                NOTIFY useLegacyEnharmonicShortcutsChanged)
-    Q_PROPERTY(QString enharmonicShortcutDescription READ enharmonicShortcutDescription NOTIFY useLegacyEnharmonicShortcutsChanged)
 
     Q_PROPERTY(bool midiInputEnabled READ midiInputEnabled WRITE setMidiInputEnabled NOTIFY midiInputEnabledChanged)
     Q_PROPERTY(
@@ -101,7 +100,6 @@ public:
     bool useNoteInputCursorInInputByDuration() const;
 
     bool useLegacyEnharmonicShortcuts() const;
-    QString enharmonicShortcutDescription() const;
     bool midiInputEnabled() const;
     bool startNoteInputAtSelectedNoteRestWhenPressingMidiKey() const;
     bool advanceToNextNoteOnKeyRelease() const;

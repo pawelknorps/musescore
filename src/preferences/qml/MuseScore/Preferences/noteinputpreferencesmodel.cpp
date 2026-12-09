@@ -156,11 +156,6 @@ bool NoteInputPreferencesModel::useLegacyEnharmonicShortcuts() const
     return notationConfiguration()->useLegacyEnharmonicShortcuts();
 }
 
-QString NoteInputPreferencesModel::enharmonicShortcutDescription() const
-{
-    return mu::notation::ChangeEnharmonicSpellingDefaultCommand::descriptionFor(useLegacyEnharmonicShortcuts()).qTranslated();
-}
-
 bool NoteInputPreferencesModel::midiInputEnabled() const
 {
     return notationConfiguration()->isMidiInputEnabled();
