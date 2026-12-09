@@ -7119,9 +7119,6 @@ void NotationInteraction::navigateToLyricsVerse(MoveDirection direction)
         --verse;
     } else {
         ++verse;
-        if (verse > cr->lastVerse(placement)) {
-            return;
-        }
     }
 
     endEditText();
