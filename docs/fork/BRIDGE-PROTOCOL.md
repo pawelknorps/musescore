@@ -9,14 +9,17 @@ practice mode). Transport: **WebSocket**, JSON text frames, one connection per c
 
 | type | fields | purpose |
 |---|---|---|
-| `hello` | `client`, `protocol` | handshake; server replies `hello` + `score` |
+| `hello` | `client`, `protocol`, `token` | handshake; server replies `hello` + `score` |
 | `score.get` | — | request full score dump |
 | `transport.play` / `transport.stop` | — | transport control |
-| `transport.seek` | `ms` (int, microseconds preferred) | scrub/seek; server replies `position` |
+| `transport.seek` | `ms` (int, **milliseconds**) | scrub/seek; server replies `position` |
 | `transport.loop` | `fromMs`, `toMs` or `null` to clear | loop selection |
 | `transport.speed` | `multiplier` (0.25–2.0) | playback speed |
-| `mixer.set` | `trackId`, `mute`, `solo`, `volume` | per-instrument mix |
+| `mixer.set` | `trackId` (int or string), `mute`, `solo`, `volume` (0.0–1.0) | per-instrument mix |
 | `metronome.set` | `enabled` | metronome on/off |
+
+All timestamps are **milliseconds**, never microseconds. Default bridge endpoint is
+`ws://127.0.0.1:8766` (the QML plugin channel on 8765 is a different thing).
 
 Requests are fire-and-forget unless the type defines a reply. `seek` must be idempotent and clamped
 to the score range.
