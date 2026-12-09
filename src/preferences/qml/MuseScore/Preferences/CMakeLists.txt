@@ -80,6 +80,7 @@ qt_add_qml_module(preferences_qml
         VideoPreferencesPage.qml
 
         internal/AccentColorsSection.qml
+        internal/AbletonLinkSection.qml
         internal/AdvancedTopSection.qml
         internal/AudioApiSection.qml
         internal/AudioEngineSection.qml

@@ -146,5 +146,19 @@ PreferencesPage {
             }
         }
          */
+
+        SeparatorLine {}
+
+        AbletonLinkSection {
+            abletonLinkEnabled: audioMidiModel.abletonLinkEnabled
+            peerCount: audioMidiModel.abletonLinkPeerCount
+
+            navigation.section: root.navigationSection
+            navigation.order: root.navigationOrderStart + 6
+
+            onAbletonLinkEnabledChangeRequested: function(enabled) {
+                audioMidiModel.abletonLinkEnabled = enabled
+            }
+        }
     }
 }

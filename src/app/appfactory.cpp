@@ -219,6 +219,10 @@
 
 #include "inspector/inspectormodule.h"
 
+#ifdef MUE_BUILD_LINK_MODULE
+#include "link/linkmodule.h"
+#endif
+
 #ifdef MUE_BUILD_INSTRUMENTSSCENE_MODULE
 #include "instrumentsscene/instrumentsscenemodule.h"
 #else
@@ -400,6 +404,9 @@ std::shared_ptr<muse::IApplication> AppFactory::newGuiApp(const CmdOptions& opti
 #endif
 
     app->addModule(new mu::inspector::InspectorModule());
+#ifdef MUE_BUILD_LINK_MODULE
+    app->addModule(new mu::link::LinkModule());
+#endif
     app->addModule(new mu::instrumentsscene::InstrumentsSceneModule());
     app->addModule(new muse::extensions::ExtensionsModule());
     app->addModule(new muse::languages::LanguagesModule());

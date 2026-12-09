@@ -44,6 +44,10 @@ else()
     add_subdirectory(stubs/inspector)
 endif()
 
+if (MUE_BUILD_LINK_MODULE)
+    add_subdirectory(link)
+endif()
+
 if (MUE_BUILD_INSTRUMENTSSCENE_MODULE)
     add_subdirectory(instrumentsscene)
 else()

@@ -161,6 +161,10 @@ public:
     void setIsMidiInputEnabled(bool enabled) override;
     muse::async::Notification isMidiInputEnabledChanged() const override;
 
+    bool isAbletonLinkEnabled() const override;
+    void setAbletonLinkEnabled(bool enabled) override;
+    muse::async::Notification abletonLinkEnabledChanged() const override;
+
     bool startNoteInputAtSelectedNoteRestWhenPressingMidiKey() const override;
     void setStartNoteInputAtSelectedNoteRestWhenPressingMidiKey(bool value) override;
     muse::async::Notification startNoteInputAtSelectedNoteRestWhenPressingMidiKeyChanged() const override;
@@ -262,6 +266,7 @@ private:
     muse::async::Notification m_addAccidentalDotsArticulationsToNextNoteEnteredChanged;
     muse::async::Notification m_useNoteInputCursorInInputByDurationChanged;
     muse::async::Notification m_isMidiInputEnabledChanged;
+    muse::async::Notification m_abletonLinkEnabledChanged;
     muse::async::Notification m_startNoteInputAtSelectedNoteRestWhenPressingMidiKeyChanged;
 
     muse::async::Notification m_defaultZoomChanged;

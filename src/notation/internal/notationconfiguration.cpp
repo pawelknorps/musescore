@@ -76,6 +76,7 @@ static const Settings::Key ADD_ACCIDENTAL_ARTICULATIONS_DOTS_TO_NEXT_NOTE_ENTERE
                                                                                   "score/addAccidentalDotsArticulationsToNextNoteEntered");
 
 static const Settings::Key IS_MIDI_INPUT_ENABLED(module_name, "io/midi/enableInput");
+static const Settings::Key IS_ABLETON_LINK_ENABLED(module_name, "application/playback/abletonLinkEnabled");
 static const Settings::Key START_NOTE_INPUT_AT_SELECTED_NOTE_REST_WHEN_PRESSING_MIDI_KEY(module_name,
                                                                                          "score/startNoteInputAtSelectionWhenPressingMidiKey");
 static const Settings::Key USE_MIDI_INPUT_WRITTEN_PITCH(module_name, "io/midi/useWrittenPitch");
@@ -259,6 +260,11 @@ void NotationConfiguration::init()
     settings()->setDefaultValue(IS_MIDI_INPUT_ENABLED, Val(true));
     settings()->valueChanged(IS_MIDI_INPUT_ENABLED).onReceive(this, [this](const Val&) {
         m_isMidiInputEnabledChanged.notify();
+    });
+
+    settings()->setDefaultValue(IS_ABLETON_LINK_ENABLED, Val(false));
+    settings()->valueChanged(IS_ABLETON_LINK_ENABLED).onReceive(this, [this](const Val&) {
+        m_abletonLinkEnabledChanged.notify();
     });
 
     settings()->setDefaultValue(START_NOTE_INPUT_AT_SELECTED_NOTE_REST_WHEN_PRESSING_MIDI_KEY, Val(true));
@@ -837,6 +843,21 @@ void NotationConfiguration::setIsMidiInputEnabled(bool enabled)
 async::Notification NotationConfiguration::isMidiInputEnabledChanged() const
 {
     return m_isMidiInputEnabledChanged;
+}
+
+bool NotationConfiguration::isAbletonLinkEnabled() const
+{
+    return settings()->value(IS_ABLETON_LINK_ENABLED).toBool();
+}
+
+void NotationConfiguration::setAbletonLinkEnabled(bool enabled)
+{
+    settings()->setSharedValue(IS_ABLETON_LINK_ENABLED, Val(enabled));
+}
+
+async::Notification NotationConfiguration::abletonLinkEnabledChanged() const
+{
+    return m_abletonLinkEnabledChanged;
 }
 
 bool NotationConfiguration::startNoteInputAtSelectedNoteRestWhenPressingMidiKey() const
