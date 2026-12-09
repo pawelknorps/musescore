@@ -27,6 +27,8 @@ A borrowed asset must reduce total effort after licence, integration and rebase 
 - **UI comes from web/TS sources** — canvas grids, piano-roll maths, interaction are commodity.
 - **One bridge, one server.** The WS server (8766) lives inside MuseScore; `mcp-musescore` and the
   piano roll are clients. The QML plugin channel (8765) is the write path — not a second server.
+- **Rust boundary.** Where Rust fits (a MIDI router, gated on measurement) and where it does not (the
+  app, audio engine, piano roll, bridge protocol): [`RUST-BOUNDARY.md`](RUST-BOUNDARY.md).
 
 ## Base policy (measured 2026-12-09)
 
