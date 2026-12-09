@@ -1,0 +1,56 @@
+# Roadmap
+
+Ordered by value per unit of risk. Each phase ships on its own branch, builds, and is manually
+smoke-tested before the next starts.
+
+## P0 — done
+
+- Base moved to official **v4.7.8** (`22c9d9977b`), keeping the realtime recording work.
+- Keyboard highlight port (`feat/piano-keyboard-playback`): `activeNotesAtTimestamp()` over
+  `PlaybackModel::originEvents` + `ActiveNoteInfo` through `INotationPlayback`, consumed by
+  `PianoKeyboardController`; per-instrument colour blending, note-name labels, hand-split colouring.
+- Branch builds: `MuseScoreStudio`, 2710/2710 steps.
+
+## P1 — in flight
+
+1. `harvest/upstream-4.7.8` — 12 upstream open PRs applied one commit each. Priority order and
+   abort rules in `UPSTREAM-INTAKE.md`. Must-have: **#35968** (do not keep MIDI velocity on notes
+   entered in real-time mode), **#34294** (pedal release gap), **#34796** (section-break pauses,
+   based on the 4.7 branch).
+2. **Live-input highlight** — light the piano keyboard from incoming MIDI while recording.
+   Mechanism: `liveNotesChanged` channel on `INotationMidiInput` fed from `doProcessEvents` and
+   `releasePlayingNotes`; `PianoKeyboardController` already subscribes to the notation layer.
+   Constraint: preview `Note*` objects are transient and deleted on note-off — transport plain
+   `{pitch, velocity, trackId}` values only.
+
+## P2 — correctness harness
+
+- Adopt the MIDI-export alignment harness from `pianomania-gg/composer`: fixture scores plus
+  reference MIDI YAMLs (`testMidiPort`, `testVoltaDynamic`, `testMutedUnison`, quantization and
+  `simplify_*`, `split_2_melodies`). This is the only public project we found that tests MIDI
+  export against reference data.
+- Add equivalent fixtures for realtime capture (split point, triplets, velocity, latency) so the
+  fork's headline feature is regression-tested.
+
+## P3 — playback control surface
+
+- Playback/transport endpoints over the local bridge (loop, speed, seek, mixer, metronome) —
+  reference implementation in `flappix/MuseScore-mcp-fixes` branch `mcp`. Compare with our
+  `~/Code/mcp-musescore` before writing anything.
+- Consider upstream `#35769` (measure events in playback data) as the foundation for any
+  timeline-aware control (scrub, practice, piano roll later).
+
+## P4 — practice / score following (design only)
+
+Extracted designs, not code: `cadenza` (advisory validator, asymmetric onset window, consumed
+set), `pianobooster-ng` (`FollowYouTracker`, pause-on-miss / resume-on-chord, `tieBack()` exclusion),
+`musescore-piano-practice` (`/target` polling contract). Implementable mostly in the bridge; only
+pause/resume, MIDI-in and note colouring need native code.
+
+## Watch list (no work)
+
+- Piano roll: upstream 4.8 (Feb 2027) and 5.0 (H2 2027) do **not** include it; official position is
+  "later in 2027", internal work not started as of Oct 2026. If it slips again, revisit.
+- `#34351` (piano keyboard playback highlight, QA PASS 2026-07-28): if upstream merges it, drop our
+  duplicate and rebase on theirs.
+- `#22398` (highlight notes under playback cursor, draft): natural pairing with our keyboard work.

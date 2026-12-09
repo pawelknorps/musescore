@@ -1,0 +1,65 @@
+# Harvest inventory
+
+Everything we intentionally borrowed, and everything we evaluated and rejected. Verified data,
+date-checked **2026-12-09**. Numbers are `files / ±lines`.
+
+## 1. Upstream PRs (musescore/MuseScore, 224 open at audit)
+
+Intake branch `harvest/upstream-4.7.8`, one commit per PR, trailer `Upstream-PR: <url>`.
+
+### Tier A — applied (or attempted), small and isolated
+
+| PR | Size | Content | Why |
+|---|---|---|---|
+| #35968 | 1f 12+/2− | don't keep MIDI velocity on notes entered in real-time mode | direct hit on our recording path |
+| #32189 | 1f 4± | GM metronome pitches | trivial, playback fidelity |
+| #34030 | 2f 27± | microtonal key signature playback | playback correctness |
+| #28148 | 3f 30± | kCtrlVolume events to VST instruments | MIDI/VST control |
+| #34909 | 3f 61± | pasted metronome markings update tempo | editing→playback consistency |
+| #34294 | 12f 94± | configurable pedal release gap (VST + MIDI) | pedal semantics matter for MIDI-in |
+| #34796 | 5f 134± | section-break pauses with repeats/jumps (base **4.7**) | cleanest pick, export fidelity |
+| #35873 | 5f 147± | zero-length notes when exporting simultaneous unisons | export fidelity |
+| #34706 | 3f 132± | accent/marcato compound articulations in MIDI export | export fidelity |
+| #35952 | 8f 161± | missing grace notes in MIDI export | export fidelity |
+| #35385 | 8f 146± | articulation channel metadata across save/reopen | export fidelity |
+| #35736 | 9f 252± | dynamics on voltas and jumps | playback correctness |
+
+### Tier B — deliberately deferred
+
+| PR | Size | Reason |
+|---|---|---|
+| #34351 | 24f 2057± | superseded by our own port; QA PASS 2026-07-28, still open upstream |
+| #22398 | 3f 96± | draft; highlights notes under the playback cursor — pair with our keyboard work later |
+| #35769 | 4f 153± | measure events in playback data; touches `playbackmodel.cpp` where our patch lives |
+| #35098 | 14f 701± | mixer API for the plugin system; large, but relevant to the MCP bridge |
+| #35561 | 33f 1789± | playhead stays visible; big, user-visible win for practice later |
+
+### Tier C — rejected
+
+The remaining ~160 open PRs: instrument definitions, MusicXML/MEI import, braille, translations,
+Layout-panel and mobile work. Nothing applies to a realtime-MIDI fork.
+
+Note on states: upstream `blocked` = their CLA/review bot, irrelevant to us; `dirty` = conflicts
+with *their* main, which does not imply conflict with 4.7.8.
+
+## 2. Third-party forks
+
+| Source | Base | Licence | Verdict |
+|---|---|---|---|
+| `pianomania-gg/composer` | v4.7.4, **not** a GitHub fork | GPLv3 | Harvest the **MIDI-export test harness** (fixtures + reference MIDI YAMLs). Game-specific trimming is noise. Not cherry-pickable — no shared history, so patch by hand. |
+| `flappix/MuseScore-mcp-fixes` (`mcp`) | true fork of 4.7 | GPL (headers) | Only source that is genuinely cherry-pickable. Harvest playback-control endpoints (loop/speed/mixer/metronome). Compare with `~/Code/mcp-musescore` first. |
+| `Celeste-fr/MS3-MS4playback-SSO` | MS 3.7 | **GPLv2 → incompatible with our GPLv3** | Ideas only, no code. Branches: `onset-model` (measured per-patch attack onset + transition glide, reduced by bootstrap rules), `reattack-split` (distinguish physical re-attack from too-short bow), `live-audio-guard` (chunk oversized ASIO blocks, sanitize non-finite samples, per-play health line). Only `live-audio-guard` maps cleanly onto 4.7. |
+| `caribeedu/cadenza` | MS4 QML plugin + Tauri | MIT | Design reference: per-note `{pitch, offset_ql, duration_ql, track, staff}`, asymmetric onset window `[-0.82·tol, +1.38·tol]` (tol≈130 ms), consumed-note set, `POST http://127.0.0.1:8765/score`, free-running transport (advisory validation, never stalls). |
+| `tthaishanlu99/musescore-piano-practice` | plugin + Python | unverified | Steal the polling contract (`/target {groupIndex, remaining, detected, finished}`), not the model — it drops ties and voices and stalls forever on unmatched notes. |
+| `Martchus/pianobooster-ng` | hosts MuseScore as submodule | unverified | Native blueprint for `FollowYouTracker`: pause playback on miss, resume on chord complete, `tieBack()` exclusion, per-hand matching. |
+| `llmmgit/MuseScore-ESP32-Piano-LED` | external | — | Idea only: full-state UDP LED frames with velocity→brightness. Cheap bridge add-on. |
+| `Nytsai1029/MuseScore-EngraveImproved` | **4.6.5**, pre-notationscene layout | GPLv3 | Rejected: engraving-only, custom `.msdz` format, 358 commits, no piano/playback work. Not worth a rebase. |
+
+## 3. Upstream facts that shape the plan
+
+- No piano roll in any 4.x release. Community PRE PRs `#9109`/`#20852` closed unmerged;
+  `#9109` closed 2026-04-16 with "the piano roll will need to be developed internally".
+- 4.8 (Feb 2027): shared staves, dynamics/tempo automation, offsets, page locks — no piano roll.
+- 5.0 (H2 2027): web/mobile, AI — no piano roll. "Later in 2027" is the first mention.
+- `#14428` (keyboard shows played notes) is P2, open since 2022; upstream declined the 2024 design
+  for performance/architecture reasons, then never scheduled the replacement.
