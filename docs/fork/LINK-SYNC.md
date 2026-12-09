@@ -186,20 +186,36 @@ User sees: phase 1 is a checkbox and a tempo field that says "(Link)". Phase 2 d
 Sink-only, one-way: MuseScore announces an outgoing audio channel. The spike does **not** implement
 incoming `LinkAudioSource` peer resampling — we publish, we do not pull.
 
-- **Data path.** The audio callback pushes stereo float frames into a lock-free SPSC queue. Float→int16
-  conversion and `commit` happen on the Link thread, so the render callback never blocks and never
-  allocates.
-- **Beat alignment.** Each buffer carries the beat position at buffer start, taken from session state,
-  so peers can align audio to the beat timeline.
+All API notes below are verified against our vendored `thirdparty/link` (`Link-4.1.1`, `5ba907a`).
+
+- **Data path.** The render callback converts float→interleaved `int16_t`
+  (`ableton::util::floatToInt16` from `include/ableton/util/FloatIntConversion.hpp`) and calls
+  `commit()` itself. `commit()` is documented realtime-safe, so the earlier "SPSC hand-off to a Link
+  thread" plan is **not required** for the spike; keep the ring buffer only if measurement shows
+  conversion cost matters. `LinkAudioSink::BufferHandle` is realtime-safe but not thread-safe.
+- **Beat alignment.** `commit(const SessionState&, double beatsAtBufferBegin, double quantum,
+  size_t numFrames, size_t numChannels, uint32_t sampleRate)` carries the beat position at buffer start,
+  taken from session state, so peers can align audio to the beat timeline. Frames, channels and sample
+  rate are per-buffer arguments, not constructor state.
+- **Header consistency (IWYU).** `LINK_AUDIO` is defined only in `include/ableton/LinkAudio.hpp`, not in
+  `include/ableton/Link.hpp`. If Link Audio is enabled anywhere in the binary, every translation unit
+  that includes `ableton/Link.hpp` must include `ableton/LinkAudio.hpp` instead, so `LINK_AUDIO` and the
+  class layouts agree across the whole binary. A mixed include set is an ODR/layout hazard, not a style
+  preference.
+- **Gate the work.** Call `link.enableLinkAudio(true)` alongside `link.enable(true)` so peers discover the
+  channel. Inside the callback take a `BufferHandle` and check it before converting: when no peer is
+  subscribed, or `numFrames * numChannels > maxNumSamples`, the handle is falsy and no conversion happens.
+- **Oversize `maxNumSamples`.** Construct with a large bound (e.g. 8192), not the active block size,
+  because frames/channels arrive per `commit()`; this lets users change the hardware buffer size without
+  recreating the sink. Wasted memory is trivial; a sink recreated mid-session is not.
+- **Teardown order on 4.1.1.** Destroy the sink and call `enableLinkAudio(false)` before destroying the
+  `LinkAudio` object during audio-engine shutdown. The destruction-while-channels-change crash is only
+  fixed in 5.0b3, which we are not taking.
 - **Monitoring.** Mute MuseScore's direct hardware output while streaming, otherwise the user hears the
   part twice; monitor through the DAW.
 - **Non-goals for the spike.** Per-stem channels, incoming audio, resampling, scrub/arrangement sync,
-  Windows/Linux parity.
-
-**Dependency note.** The exact `LinkAudioSink` API and which Link tag first provides it are being
-verified against our vendored `Link-4.1.1` — API to be confirmed from the vendored header. Do not treat
-any signature here as final, and do not assume version-specific behaviour of any Ableton Live release;
-that must be verified against Ableton's documentation.
+  Windows/Linux parity. Arrangement Mode does not exist in 4.1.1 (first tag with it is `Link-5.0b1`), so
+  it stays out of scope.
 
 User sees: nothing until the spike lands; if it ships, an opt-in outgoing channel and a muted local
 monitor.
