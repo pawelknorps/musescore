@@ -47,7 +47,7 @@ with *their* main, which does not imply conflict with 4.7.8.
 | Source | Base | Licence | Verdict |
 |---|---|---|---|
 | `pianomania-gg/composer` | v4.7.4, **not** a GitHub fork | GPLv3 | Harvest the **MIDI-export test harness** (fixtures + reference MIDI YAMLs). Game-specific trimming is noise. Not cherry-pickable — no shared history, so patch by hand. |
-| `flappix/MuseScore-mcp-fixes` (`mcp`) | true fork of 4.7 | GPL (headers) | Only source that is genuinely cherry-pickable. Harvest playback-control endpoints (loop/speed/mixer/metronome). Compare with `~/Code/mcp-musescore` first. |
+| `flappix/MuseScore-mcp-fixes` (`mcp`) | **v4.7.7**, 26 files +517/−33, single squashed commit `85942d9` | GPL-3.0 | Only source that is genuinely cherry-pickable, and **v4.7.8-clean** (4.7.8 touches none of its files). Harvest the transport/mixer surface — details below. |
 | `Celeste-fr/MS3-MS4playback-SSO` | MS 3.7 | **GPLv2 → incompatible with our GPLv3** | Ideas only, no code. Branches: `onset-model` (measured per-patch attack onset + transition glide, reduced by bootstrap rules), `reattack-split` (distinguish physical re-attack from too-short bow), `live-audio-guard` (chunk oversized ASIO blocks, sanitize non-finite samples, per-play health line). Only `live-audio-guard` maps cleanly onto 4.7. |
 | `caribeedu/cadenza` | MS4 QML plugin + Tauri | MIT | Design reference: per-note `{pitch, offset_ql, duration_ql, track, staff}`, asymmetric onset window `[-0.82·tol, +1.38·tol]` (tol≈130 ms), consumed-note set, `POST http://127.0.0.1:8765/score`, free-running transport (advisory validation, never stalls). |
 | `tthaishanlu99/musescore-piano-practice` | plugin + Python | unverified | Steal the polling contract (`/target {groupIndex, remaining, detected, finished}`), not the model — it drops ties and voices and stalls forever on unmatched notes. |
@@ -55,7 +55,38 @@ with *their* main, which does not imply conflict with 4.7.8.
 | `llmmgit/MuseScore-ESP32-Piano-LED` | external | — | Idea only: full-state UDP LED frames with velocity→brightness. Cheap bridge add-on. |
 | `Nytsai1029/MuseScore-EngraveImproved` | **4.6.5**, pre-notationscene layout | GPLv3 | Rejected: engraving-only, custom `.msdz` format, 358 commits, no piano/playback work. Not worth a rebase. |
 
-## 3. Upstream facts that shape the plan
+## 3. flappix MCP playback patch — exact surface
+
+Not a QML hack: every endpoint is a Q_INVOKABLE that dispatches a registered action into
+`PlaybackController` / `NotationPlayback` / `audioSettings`.
+
+| QML command | C++ landing point |
+|---|---|
+| `play` / `stop` | `playbackcontroller.cpp:65,128` (`play-start`), existing `stop` action |
+| `setLoop` / `loop-off` | `loop-selection` (:63,126), `loop-off` (:64,127) → `loopSelection()` :1034, `disableLoop()` :1098, `currentPlayer()->setLoop` :1063 |
+| `setPlaybackSpeed` | `playback-set-tempo-multiplier` (:66,134) → `setTempoMultiplier()` :1724 |
+| `setStaffMix` / `setMetronome` | `playback-set-instrument-mix` (:67,139) → `setInstrumentMix()` :981 (audioSettings + `playback()->setOutputParams`) |
+| `setVoicePlayback` | staff property `playbackVoiceN` + `playback-reload-cache`; enforced at `playbackmodel.cpp:565` |
+| `newScore` | `qmlpluginapi.h:543` / `.cpp:398` → `file-new-with-options` (`projectactionscontroller.cpp:68,725`) |
+
+Extras: `Cursor::moveToTick`, `Note::addGlissando`, `EngravingItem::harmonyName`,
+`Score::checkConsistency`, `Score::transposeToKey`, `Selection::selectRange` fix.
+
+Gaps: **no `seek` and no `playbackPosition` endpoint** — transport is play/stop only. Anything
+position-aware (scrub, practice, future piano roll) needs one added.
+
+Port risk: low. `notationplayback.cpp` untouched; only an 8-line hunk in `playbackmodel.cpp:~565`
+overlaps our recording work. Real mass is `playbackcontroller.{h,cpp}` (93 lines) and
+`selection.cpp`/`cursor.cpp` *if* the recording fork touched them — verify before picking.
+`qmlpluginapi.*` and `projectactionscontroller.*` are additive; `createScore`, transpose,
+glissando, plugin-restart and localhost binding are independently droppable.
+
+Overlap with our `~/Code/mcp-musescore`: 73 tools, all notation-side, **zero** transport, mixer,
+metronome, loop or speed. So this patch is additive, not a duplicate. Cite: repo at
+`/Volumes/pawel_data/DEV2026/harvest/mcp`, plugin half at `/Volumes/pawel_data/DEV2026/harvest/ext`
+(81 tools, MIT, shared ghchen99 lineage; the 1:1 overlapping notation tools need no port).
+
+## 4. Upstream facts that shape the plan
 
 - No piano roll in any 4.x release. Community PRE PRs `#9109`/`#20852` closed unmerged;
   `#9109` closed 2026-04-16 with "the piano roll will need to be developed internally".

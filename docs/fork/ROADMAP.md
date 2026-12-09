@@ -34,11 +34,17 @@ smoke-tested before the next starts.
 
 ## P3 — playback control surface
 
-- Playback/transport endpoints over the local bridge (loop, speed, seek, mixer, metronome) —
-  reference implementation in `flappix/MuseScore-mcp-fixes` branch `mcp`. Compare with our
-  `~/Code/mcp-musescore` before writing anything.
-- Consider upstream `#35769` (measure events in playback data) as the foundation for any
-  timeline-aware control (scrub, practice, piano roll later).
+Source: `flappix/MuseScore-mcp-fixes` @ v4.7.7, patch applies cleanly to 4.7.8, GPL-3.0, 26 files
++517/−33 (surface detailed in `HARVEST.md` §3).
+
+- Port `play`, `stop`, `setLoop`/`loop-off`, `setPlaybackSpeed`, `setStaffMix`, `setMetronome`,
+  `setVoicePlayback` — implemented as registered actions on `PlaybackController`, not QML hacks.
+- Add what they lack: **`seek`/`playbackPosition`**, required for scrub, practice and any future
+  roll. Upstream `#35769` (measure events in playback data) is the likely foundation.
+- Compare against `~/Code/mcp-musescore` (73 notation tools, no transport at all) — the two sets are
+  additive; do not re-port their notation tools.
+- Optional extras from the same patch, separately: `newScore`, `transposeToKey`, `addGlissando`,
+  `Score::checkConsistency`, `Selection::selectRange` fix.
 
 ## P4 — practice / score following (design only)
 
