@@ -22,6 +22,7 @@
 #include "bridgeserver.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 
 #include <QCoreApplication>
@@ -54,6 +55,13 @@ using namespace mu::engraving;
 
 static constexpr int DEFAULT_PORT = 8766;
 static constexpr int SCORE_CHUNK_SIZE = 50000;
+static constexpr int SCORE_REV_COALESCE_MS = 100;
+
+static uint64_t steadyMicros()
+{
+    using namespace std::chrono;
+    return static_cast<uint64_t>(duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count());
+}
 
 static QString generateToken()
 {
@@ -92,6 +100,9 @@ void BridgeServer::init()
     m_server = std::make_unique<muse::network::api::WebSocketServerApi>(m_apiEngine.get());
     m_server->listen(m_port, [this](int clientId) { onNewConnection(clientId); });
 
+    m_revTimer.setSingleShot(true);
+    QObject::connect(&m_revTimer, &QTimer::timeout, [this]() { publishScoreRev(); });
+
     if (!m_server->isListening()) {
         LOGE() << "bridge: failed to listen on 127.0.0.1:" << m_port;
         return;
@@ -110,6 +121,7 @@ void BridgeServer::init()
 
 void BridgeServer::deinit()
 {
+    m_revTimer.stop();
     m_server.reset();
     m_statePublisher.reset();
     m_apiEngine.reset();
@@ -166,8 +178,19 @@ void BridgeServer::bindNotation()
                 { "velocity", note.velocity },
                 { "on", note.on },
                 { "trackId", static_cast<qint64>(note.trackId) },
+                //! NOTE Monotonic microseconds. No t_driver: the MIDI abstraction does
+                //! not expose an OS packet timestamp to the notation path.
+                { "t_midi_cb", static_cast<qint64>(note.tMidiCb) },
+                { "t_bridge_emit", static_cast<qint64>(steadyMicros()) },
             });
         }
+    });
+
+    //! NOTE Exactly one ScoreChanges per committed undo command (push or undo/redo),
+    //! so the revision advances once per undo-stack mutation.
+    notation->undoStack()->changesChannel().onReceive(this, [this](const ScoreChanges&) {
+        ++m_scoreRev;
+        publishScoreRev();
     });
 }
 
@@ -230,6 +253,7 @@ void BridgeServer::onMessage(int clientId, const QString& message)
     } else if (type == "transport.speed") {
         const double multiplier = std::clamp(request.value("multiplier").toDouble(1.0), 0.1, 3.0);
         dispatcher()->dispatch("playback-set-tempo-multiplier", muse::actions::ActionData::make_arg1<double>(multiplier));
+        broadcast(m_statePublisher->anchorJson(m_statePublisher->lastTick()));
     } else if (type == "mixer.set") {
         handleMixer(clientId, request);
     } else if (type == "metronome.set") {
@@ -249,6 +273,7 @@ void BridgeServer::handleHello(int clientId, const QJsonObject& request)
         { "app", "MuseScore Studio" },
         { "version", QCoreApplication::applicationVersion() },
         { "protocol", "0" },
+        { "rev", static_cast<qint64>(m_scoreRev) },
     };
     echoId(request, reply);
     sendJson(clientId, reply);
@@ -293,6 +318,7 @@ void BridgeServer::handleSeek(int clientId, const QJsonObject& request)
     QJsonObject position = m_statePublisher->positionJson(clampedMs / 1000.0, tick);
     echoId(request, position);
     sendJson(clientId, position);
+    broadcast(m_statePublisher->anchorJson(tick));
 }
 
 void BridgeServer::handleLoop(int clientId, const QJsonObject& request)
@@ -389,6 +415,7 @@ void BridgeServer::sendScore(int clientId, const QJsonObject& request)
     for (int chunk = 0; chunk < chunks; ++chunk) {
         QJsonObject envelope {
             { "type", "score" },
+            { "rev", static_cast<qint64>(m_scoreRev) },
             { "division", dump.division },
             { "tempoMap", dump.tempoMap },
             { "measures", dump.measures },
@@ -430,6 +457,22 @@ void BridgeServer::broadcast(const QJsonObject& obj)
     const QString json = QString::fromUtf8(QJsonDocument(obj).toJson(QJsonDocument::Compact));
     for (int clientId : m_authenticated) {
         m_server->send(clientId, json);
+    }
+}
+
+void BridgeServer::publishScoreRev()
+{
+    const int elapsed = m_revThrottle.isValid() ? static_cast<int>(m_revThrottle.elapsed()) : SCORE_REV_COALESCE_MS;
+
+    if (elapsed >= SCORE_REV_COALESCE_MS) {
+        m_revThrottle.restart();
+        m_revTimer.stop();
+        broadcast(QJsonObject {
+            { "type", "score.rev" },
+            { "rev", static_cast<qint64>(m_scoreRev) },
+        });
+    } else if (!m_revTimer.isActive()) {
+        m_revTimer.start(SCORE_REV_COALESCE_MS - elapsed);
     }
 }
 

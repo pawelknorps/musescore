@@ -29,6 +29,7 @@
 
 #include <thread>
 #include <vector>
+#include <chrono>
 
 #include "engraving/dom/masterscore.h"
 #include "engraving/dom/segment.h"
@@ -52,6 +53,12 @@ using namespace mu::notation;
 using namespace mu::engraving;
 
 static constexpr int PROCESS_INTERVAL = 20;
+
+static uint64_t steadyMicros()
+{
+    using namespace std::chrono;
+    return static_cast<uint64_t>(duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count());
+}
 
 static mu::playback::IPlaybackController::PlayParams makeNoteOnParams(bool infiniteDuration)
 {
@@ -144,6 +151,7 @@ void NotationMidiInput::onMidiEventReceived(const muse::midi::Event& event)
 
     if (muse::contains(ACCEPTED_OPCODES, event.opcode())) {
         m_eventsQueue.push_back(event);
+        m_eventTimesQueue.push_back(steadyMicros());
 
         if (!m_processTimer.isActive()) {
             m_processTimer.start(PROCESS_INTERVAL);
@@ -196,6 +204,7 @@ void NotationMidiInput::doProcessEvents()
 {
     DEFER {
         m_eventsQueue.clear();
+        m_eventTimesQueue.clear();
         m_processTimer.stop();
     };
 
@@ -246,7 +255,8 @@ void NotationMidiInput::doProcessEvents()
                     previewVel = std::max(96, std::min(127, static_cast<int>(std::round(previewVel * 1.25))));
                 }
                 note->setUserVelocity(previewVel);
-                m_playingNotes[note->pitch()] = { isSoundPreview, note, previewVel };
+                const uint64_t tMidiCb = i < m_eventTimesQueue.size() ? m_eventTimesQueue.at(i) : 0;
+                m_playingNotes[note->pitch()] = { isSoundPreview, note, previewVel, tMidiCb };
             }
             notesOn.push_back(note);
 
@@ -254,7 +264,8 @@ void NotationMidiInput::doProcessEvents()
                 const staff_idx_t staffIdx = note->staffIdx();
                 const uint64_t trackId = (sc && staffIdx < sc->nstaves())
                                          ? sc->staff(staffIdx)->part()->id().toUint64() : 0;
-                liveOn.push_back({ static_cast<int>(event.note()), static_cast<int>(event.velocity7()), trackId, true });
+                liveOn.push_back({ static_cast<int>(event.note()), static_cast<int>(event.velocity7()), trackId, true,
+                                   i < m_eventTimesQueue.size() ? m_eventTimesQueue.at(i) : 0 });
             }
         }
 
@@ -569,7 +580,7 @@ void NotationMidiInput::releasePlayingNotes(const std::vector<int>& pitches)
 
         const Part* part = note->part();
         liveOff.push_back({ static_cast<int>(nval.pitch), it->second.velocity,
-                            part ? part->id().toUint64() : 0, false });
+                            part ? part->id().toUint64() : 0, false, it->second.tMidiCb });
 
         notesOff.push_back(note);
 
@@ -701,6 +712,7 @@ void NotationMidiInput::armRecording()
     m_recordingActiveNotes.clear();
     m_playingNotes.clear();
     m_eventsQueue.clear();
+    m_eventTimesQueue.clear();
 
     if (!configuration()->isMetronomeEnabled()) {
         enableMetronome();
