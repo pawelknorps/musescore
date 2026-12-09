@@ -58,4 +58,6 @@ claimed beyond what was exercised.
 - Piano keyboard highlight port: score-playback keys, note-name labels, hand-split
   colouring (`622a2304df`, `f902fef8be`, `19056b652e`).
 
-Note: no quickwins-d branch landed; wave2-e is the fourth intake wave.
+Fourth intake wave was Al532/MuseScore-MIDI-Workflow, squashed as `4ea5efb52c` (tie
+into rest, full-chord selection after input, per-note courtesy accidentals, MIDI pitch
+spelling). wave2-e is the fifth intake wave.
