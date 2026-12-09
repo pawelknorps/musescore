@@ -143,6 +143,16 @@ void AudioMidiPreferencesModel::init()
     audioConfiguration()->useSoundFontLowPassFilterChanged().onReceive(this, [this](bool) {
         emit useSoundFontLowPassFilterChanged();
     });
+
+    notationConfiguration()->abletonLinkEnabledChanged().onNotify(this, [this]() {
+        emit abletonLinkEnabledChanged();
+    });
+
+    if (linkController()) {
+        linkController()->numPeersChanged().onNotify(this, [this]() {
+            emit abletonLinkPeerCountChanged();
+        });
+    }
 }
 
 QStringList AudioMidiPreferencesModel::audioApiList() const
@@ -308,4 +318,23 @@ void AudioMidiPreferencesModel::setUseSoundFontLowPassFilter(bool value)
     }
 
     audioConfiguration()->setUseSoundFontLowPassFilter(value);
+}
+
+bool AudioMidiPreferencesModel::abletonLinkEnabled() const
+{
+    return notationConfiguration()->isAbletonLinkEnabled();
+}
+
+void AudioMidiPreferencesModel::setAbletonLinkEnabled(bool enabled)
+{
+    if (enabled == abletonLinkEnabled()) {
+        return;
+    }
+
+    notationConfiguration()->setAbletonLinkEnabled(enabled);
+}
+
+int AudioMidiPreferencesModel::abletonLinkPeerCount() const
+{
+    return linkController() ? static_cast<int>(linkController()->numPeers()) : 0;
 }

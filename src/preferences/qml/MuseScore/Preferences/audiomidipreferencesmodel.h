@@ -34,7 +34,10 @@
 #include "midi/imidioutport.h"
 #include "midi/imidiinport.h"
 #include "playback/iplaybackconfiguration.h"
+#include "notation/inotationconfiguration.h"
 #include "global/iinteractive.h"
+
+#include "link/ilinkcontroller.h"
 
 namespace mu::preferences {
 class AudioMidiPreferencesModel : public QObject, public muse::Contextable, public muse::async::Asyncable
@@ -64,9 +67,14 @@ class AudioMidiPreferencesModel : public QObject, public muse::Contextable, publ
     Q_PROPERTY(
         bool useSoundFontLowPassFilter READ useSoundFontLowPassFilter WRITE setUseSoundFontLowPassFilter NOTIFY useSoundFontLowPassFilterChanged)
 
+    Q_PROPERTY(bool abletonLinkEnabled READ abletonLinkEnabled WRITE setAbletonLinkEnabled NOTIFY abletonLinkEnabledChanged)
+    Q_PROPERTY(int abletonLinkPeerCount READ abletonLinkPeerCount NOTIFY abletonLinkPeerCountChanged)
+
     muse::GlobalInject<muse::audio::IAudioConfiguration> audioConfiguration;
     muse::GlobalInject<muse::midi::IMidiConfiguration> midiConfiguration;
     muse::GlobalInject<playback::IPlaybackConfiguration> playbackConfiguration;
+    muse::GlobalInject<notation::INotationConfiguration> notationConfiguration;
+    muse::GlobalInject<mu::link::ILinkController> linkController;
     muse::ContextInject<muse::audio::IAudioDriverController> audioDriverController = { this };
     muse::ContextInject<muse::midi::IMidiOutPort> midiOutPort = { this };
     muse::ContextInject<muse::midi::IMidiInPort> midiInPort = { this };
@@ -104,6 +112,9 @@ public:
     int onlineSoundsShowProgressBarMode() const;
     bool useSoundFontLowPassFilter() const;
 
+    bool abletonLinkEnabled() const;
+    int abletonLinkPeerCount() const;
+
 public slots:
     void setCurrentAudioApiIndex(int index);
 
@@ -115,6 +126,8 @@ public slots:
     void setAutoProcessOnlineSoundsInBackground(bool value);
     void setOnlineSoundsShowProgressBarMode(int mode);
     void setUseSoundFontLowPassFilter(bool value);
+
+    void setAbletonLinkEnabled(bool enabled);
 
 signals:
     void currentAudioApiIndexChanged(int index);
@@ -132,6 +145,9 @@ signals:
     void autoProcessOnlineSoundsInBackgroundChanged();
     void onlineSoundsShowProgressBarModeChanged();
     void useSoundFontLowPassFilterChanged();
+
+    void abletonLinkEnabledChanged();
+    void abletonLinkPeerCountChanged();
 
 private:
     muse::midi::MidiDeviceID midiInputDeviceId(int index) const;
