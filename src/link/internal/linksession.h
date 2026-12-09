@@ -22,15 +22,20 @@
 
 #pragma once
 
+#include <atomic>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
+#include <memory>
 
-#include <ableton/Link.hpp>
+#include <ableton/LinkAudio.hpp>
+#include <ableton/util/FloatIntConversion.hpp>
 
 namespace mu::link {
-//! Thin owner of an ableton::Link instance.
-//! All methods are application-thread methods (they capture/commit the app session state).
+//! Thin owner of an ableton::LinkAudio instance plus the Link Audio sink.
+//! All control methods are application-thread methods; writeAudio() is called
+//! from the audio thread and must stay allocation-free.
 class LinkSession
 {
 public:
@@ -39,6 +44,10 @@ public:
     void setEnabled(bool enabled);
     bool isEnabled() const;
     void enableStartStopSync(bool enabled);
+
+    //! Create/destroy the Link Audio sink. Requires Link itself to be enabled.
+    void setAudioEnabled(bool enabled);
+    bool isAudioEnabled() const;
 
     std::size_t numPeers() const;
 
@@ -53,6 +62,10 @@ public:
     //! Current Link time in microseconds.
     std::chrono::microseconds now() const;
 
+    //! Called from the audio thread with the final interleaved output block.
+    void writeAudio(const float* interleaved, std::size_t numFrames, std::size_t numChannels,
+                    std::uint32_t sampleRate, double secondsAtBufferBegin);
+
     void setNumPeersCallback(std::function<void(std::size_t)> callback);
     void setTempoCallback(std::function<void(double)> callback);
     void setStartStopCallback(std::function<void(bool)> callback);
@@ -60,6 +73,10 @@ public:
 private:
     static constexpr double QUANTUM = 4.0;
 
-    ableton::Link m_link{ 120.0 };
+    ableton::LinkAudio m_link{ 120.0, "MuseScore" };
+    std::unique_ptr<ableton::LinkAudioSink> m_sink;
+    std::atomic<bool> m_audioEnabled{ false };
+    std::atomic<std::uint64_t> m_droppedBuffers{ 0 };
+    std::atomic<bool> m_fallbackLogged{ false };
 };
 }

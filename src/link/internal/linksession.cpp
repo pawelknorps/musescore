@@ -22,6 +22,10 @@
 
 #include "linksession.h"
 
+#include <cmath>
+
+#include "log.h"
+
 using namespace mu::link;
 
 LinkSession::LinkSession()
@@ -31,6 +35,9 @@ LinkSession::LinkSession()
 
 void LinkSession::setEnabled(bool enabled)
 {
+    if (!enabled) {
+        setAudioEnabled(false);
+    }
     m_link.enable(enabled);
 }
 
@@ -44,6 +51,31 @@ void LinkSession::enableStartStopSync(bool enabled)
     m_link.enableStartStopSync(enabled);
 }
 
+void LinkSession::setAudioEnabled(bool enabled)
+{
+    if (enabled == m_audioEnabled.load()) {
+        return;
+    }
+
+    if (enabled) {
+        m_link.enableLinkAudio(true);
+        m_sink = std::make_unique<ableton::LinkAudioSink>(m_link, "MuseScore", 8192);
+        m_audioEnabled.store(true);
+        LOGI() << "Link Audio enabled";
+    } else {
+        m_audioEnabled.store(false);
+        // Teardown order on Link 4.1.1: sink first, then disable audio.
+        m_sink.reset();
+        m_link.enableLinkAudio(false);
+        LOGI() << "Link Audio disabled";
+    }
+}
+
+bool LinkSession::isAudioEnabled() const
+{
+    return m_audioEnabled.load();
+}
+
 std::size_t LinkSession::numPeers() const
 {
     return m_link.numPeers();
@@ -51,39 +83,83 @@ std::size_t LinkSession::numPeers() const
 
 double LinkSession::tempo() const
 {
-    ableton::Link::SessionState state = m_link.captureAppSessionState();
+    ableton::LinkAudio::SessionState state = m_link.captureAppSessionState();
     return state.tempo();
 }
 
 void LinkSession::setTempo(double bpm)
 {
-    ableton::Link::SessionState state = m_link.captureAppSessionState();
+    ableton::LinkAudio::SessionState state = m_link.captureAppSessionState();
     state.setTempo(bpm, now());
     m_link.commitAppSessionState(state);
 }
 
 bool LinkSession::isPlaying() const
 {
-    ableton::Link::SessionState state = m_link.captureAppSessionState();
+    ableton::LinkAudio::SessionState state = m_link.captureAppSessionState();
     return state.isPlaying();
 }
 
 void LinkSession::setIsPlaying(bool playing)
 {
-    ableton::Link::SessionState state = m_link.captureAppSessionState();
+    ableton::LinkAudio::SessionState state = m_link.captureAppSessionState();
     state.setIsPlaying(playing, now());
     m_link.commitAppSessionState(state);
 }
 
 double LinkSession::beat() const
 {
-    ableton::Link::SessionState state = m_link.captureAppSessionState();
+    ableton::LinkAudio::SessionState state = m_link.captureAppSessionState();
     return state.beatAtTime(now(), QUANTUM);
 }
 
 std::chrono::microseconds LinkSession::now() const
 {
     return m_link.clock().micros();
+}
+
+void LinkSession::writeAudio(const float* interleaved, std::size_t numFrames, std::size_t numChannels,
+                             std::uint32_t sampleRate, double secondsAtBufferBegin)
+{
+    if (!m_audioEnabled.load(std::memory_order_relaxed) || !m_sink) {
+        return;
+    }
+
+    ableton::LinkAudioSink::BufferHandle handle(*m_sink);
+    if (!handle) {
+        // No peer subscribes (or no buffer available). Log at most once per 1000 buffers.
+        const std::uint64_t dropped = m_droppedBuffers.fetch_add(1, std::memory_order_relaxed) + 1;
+        if (dropped % 1000 == 0) {
+            LOGI() << "Link Audio: no subscriber, dropped" << dropped << "buffers";
+        }
+        return;
+    }
+
+    const std::size_t totalSamples = numFrames * numChannels;
+    if (totalSamples > handle.maxNumSamples) {
+        return;
+    }
+
+    for (std::size_t i = 0; i < totalSamples; ++i) {
+        handle.samples[i] = ableton::util::floatToInt16(interleaved[i]);
+    }
+
+    ableton::LinkAudio::SessionState state = m_link.captureAppSessionState();
+    const auto nowUs = m_link.clock().micros();
+    const double nowSecs = static_cast<double>(nowUs.count()) / 1000000.0;
+    const auto deltaUs = std::chrono::microseconds(
+        static_cast<std::int64_t>(std::llround((nowSecs - secondsAtBufferBegin) * 1000000.0)));
+    const auto bufferBegin = nowUs - deltaUs;
+
+    double beatsAtBufferBegin = state.beatAtTime(bufferBegin, QUANTUM);
+    if (!std::isfinite(beatsAtBufferBegin)) {
+        beatsAtBufferBegin = 0.0;
+        if (!m_fallbackLogged.exchange(true)) {
+            LOGE() << "Link Audio: invalid beat mapping, committing with beatsAtBufferBegin=0";
+        }
+    }
+
+    handle.commit(state, beatsAtBufferBegin, QUANTUM, numFrames, numChannels, sampleRate);
 }
 
 void LinkSession::setNumPeersCallback(std::function<void(std::size_t)> callback)

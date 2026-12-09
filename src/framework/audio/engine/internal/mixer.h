@@ -24,6 +24,9 @@
 
 #include <memory>
 #include <map>
+#include <atomic>
+#include <functional>
+#include <cstdint>
 
 #include "global/modularity/ioc.h"
 #include "global/async/asyncable.h"
@@ -81,6 +84,11 @@ public:
 
     samples_t process(float* outBuffer, samples_t samplesPerChannel) override;
 
+    using OutputTap = std::function<void (const float* interleaved, size_t numFrames, size_t numChannels,
+                                          uint32_t sampleRate, double secondsAtBufferBegin)>;
+    void setOutputTap(OutputTap tap);
+    void setOutputTapEnabled(bool enabled);
+
 private:
     using TracksData = std::map<TrackId, std::vector<float> >;
 
@@ -129,6 +137,9 @@ private:
     bool m_isSilence = false;
     bool m_shouldProcessMasterFxDuringSilence = false;
     bool m_isIdle = false;
+
+    std::shared_ptr<OutputTap> m_outputTap;
+    std::atomic<bool> m_outputTapEnabled = false;
 };
 
 using MixerPtr = std::shared_ptr<Mixer>;

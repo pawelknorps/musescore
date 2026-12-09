@@ -46,3 +46,8 @@ void LinkModule::onInit(const IApplication::RunMode&)
 {
     m_controller->init();
 }
+
+void LinkModule::onDeinit()
+{
+    m_controller->deinit();
+}

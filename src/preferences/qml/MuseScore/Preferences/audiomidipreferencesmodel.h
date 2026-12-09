@@ -68,6 +68,7 @@ class AudioMidiPreferencesModel : public QObject, public muse::Contextable, publ
         bool useSoundFontLowPassFilter READ useSoundFontLowPassFilter WRITE setUseSoundFontLowPassFilter NOTIFY useSoundFontLowPassFilterChanged)
 
     Q_PROPERTY(bool abletonLinkEnabled READ abletonLinkEnabled WRITE setAbletonLinkEnabled NOTIFY abletonLinkEnabledChanged)
+    Q_PROPERTY(bool abletonLinkAudioEnabled READ abletonLinkAudioEnabled WRITE setAbletonLinkAudioEnabled NOTIFY abletonLinkAudioEnabledChanged)
     Q_PROPERTY(int abletonLinkPeerCount READ abletonLinkPeerCount NOTIFY abletonLinkPeerCountChanged)
 
     muse::GlobalInject<muse::audio::IAudioConfiguration> audioConfiguration;
@@ -113,6 +114,7 @@ public:
     bool useSoundFontLowPassFilter() const;
 
     bool abletonLinkEnabled() const;
+    bool abletonLinkAudioEnabled() const;
     int abletonLinkPeerCount() const;
 
 public slots:
@@ -128,6 +130,7 @@ public slots:
     void setUseSoundFontLowPassFilter(bool value);
 
     void setAbletonLinkEnabled(bool enabled);
+    void setAbletonLinkAudioEnabled(bool enabled);
 
 signals:
     void currentAudioApiIndexChanged(int index);
@@ -147,6 +150,7 @@ signals:
     void useSoundFontLowPassFilterChanged();
 
     void abletonLinkEnabledChanged();
+    void abletonLinkAudioEnabledChanged();
     void abletonLinkPeerCountChanged();
 
 private:

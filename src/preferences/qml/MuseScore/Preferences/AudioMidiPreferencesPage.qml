@@ -151,6 +151,7 @@ PreferencesPage {
 
         AbletonLinkSection {
             abletonLinkEnabled: audioMidiModel.abletonLinkEnabled
+            abletonLinkAudioEnabled: audioMidiModel.abletonLinkAudioEnabled
             peerCount: audioMidiModel.abletonLinkPeerCount
 
             navigation.section: root.navigationSection
@@ -158,6 +159,9 @@ PreferencesPage {
 
             onAbletonLinkEnabledChangeRequested: function(enabled) {
                 audioMidiModel.abletonLinkEnabled = enabled
+            }
+            onAbletonLinkAudioEnabledChangeRequested: function(enabled) {
+                audioMidiModel.abletonLinkAudioEnabled = enabled
             }
         }
     }

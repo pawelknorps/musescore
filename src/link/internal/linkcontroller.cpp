@@ -81,7 +81,20 @@ void LinkController::init()
         applyEnabledState();
     });
 
+    notationConfiguration()->abletonLinkAudioEnabledChanged().onNotify(this, [this]() {
+        applyAudioState();
+    });
+
+    ensureTapRegistered();
     applyEnabledState();
+}
+
+void LinkController::deinit()
+{
+    m_session.setAudioEnabled(false);
+    if (audioEngine()) {
+        audioEngine()->setOutputTapEnabled(false);
+    }
 }
 
 std::size_t LinkController::numPeers() const
@@ -103,7 +116,11 @@ void LinkController::applyEnabledState()
 
     if (!wantEnabled) {
         m_timer->stop();
+        m_session.setAudioEnabled(false);
         m_session.setEnabled(false);
+        if (audioEngine()) {
+            audioEngine()->setOutputTapEnabled(false);
+        }
         m_anchorValid = false;
         m_pendingInitialTempo = false;
         m_peers = 0;
@@ -129,7 +146,33 @@ void LinkController::applyEnabledState()
     m_pendingInitialTempo = true;
 
     m_timer->start();
+    applyAudioState();
     LOGI() << "Ableton Link enabled, tempo" << m_lastLinkTempo << "playing" << m_lastLinkPlaying;
+}
+
+void LinkController::applyAudioState()
+{
+    ensureTapRegistered();
+    const bool wantAudio = notationConfiguration()->isAbletonLinkEnabled()
+                           && notationConfiguration()->isAbletonLinkAudioEnabled();
+    m_session.setAudioEnabled(wantAudio);
+    if (audioEngine()) {
+        audioEngine()->setOutputTapEnabled(wantAudio);
+    }
+}
+
+void LinkController::ensureTapRegistered()
+{
+    if (m_tapRegistered || !audioEngine()) {
+        return;
+    }
+
+    audioEngine()->setOutputTap([this](const float* interleaved, size_t numFrames, size_t numChannels,
+                                       uint32_t sampleRate, double secondsAtBufferBegin) {
+        m_session.writeAudio(interleaved, numFrames, numChannels, sampleRate, secondsAtBufferBegin);
+    });
+    m_tapRegistered = true;
+    LOGI() << "Link Audio output tap registered";
 }
 
 void LinkController::onLocalPlayingChanged()

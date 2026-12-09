@@ -161,6 +161,10 @@ public:
     virtual void setAbletonLinkEnabled(bool enabled) = 0;
     virtual muse::async::Notification abletonLinkEnabledChanged() const = 0;
 
+    virtual bool isAbletonLinkAudioEnabled() const = 0;
+    virtual void setAbletonLinkAudioEnabled(bool enabled) = 0;
+    virtual muse::async::Notification abletonLinkAudioEnabledChanged() const = 0;
+
     virtual bool startNoteInputAtSelectedNoteRestWhenPressingMidiKey() const = 0;
     virtual void setStartNoteInputAtSelectedNoteRestWhenPressingMidiKey(bool value) = 0;
     virtual muse::async::Notification startNoteInputAtSelectedNoteRestWhenPressingMidiKeyChanged() const = 0;
