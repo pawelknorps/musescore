@@ -219,6 +219,22 @@ MixerPtr AudioEngine::mixer() const
     return m_mixer;
 }
 
+void AudioEngine::setOutputTap(OutputTap tap)
+{
+    IF_ASSERT_FAILED(m_mixer) {
+        return;
+    }
+    m_mixer->setOutputTap(std::move(tap));
+}
+
+void AudioEngine::setOutputTapEnabled(bool enabled)
+{
+    IF_ASSERT_FAILED(m_mixer) {
+        return;
+    }
+    m_mixer->setOutputTapEnabled(enabled);
+}
+
 void AudioEngine::processAudioData()
 {
     ONLY_AUDIO_ENGINE_THREAD;

@@ -28,9 +28,11 @@ BaseSection {
     id: root
 
     property alias abletonLinkEnabled: abletonLinkToggle.checked
+    property alias abletonLinkAudioEnabled: abletonLinkAudioToggle.checked
     property int peerCount: 0
 
     signal abletonLinkEnabledChangeRequested(bool enabled)
+    signal abletonLinkAudioEnabledChangeRequested(bool enabled)
 
     title: qsTrc("preferences", "Ableton Link")
 
@@ -59,5 +61,21 @@ BaseSection {
                  : qsTrc("preferences", "Peers connected: %1").arg(root.peerCount))
 
         opacity: ui.theme.itemOpacityDisabled
+    }
+
+    ToggleButton {
+        id: abletonLinkAudioToggle
+
+        enabled: root.abletonLinkEnabled
+        width: (parent && parent.width > 0) ? parent.width : 650
+
+        text: qsTrc("preferences", "Share audio with Ableton Live (experimental)")
+
+        navigation.name: "AbletonLinkAudioToggle"
+        navigation.panel: root.navigation
+
+        onToggled: {
+            root.abletonLinkAudioEnabledChangeRequested(!checked)
+        }
     }
 }

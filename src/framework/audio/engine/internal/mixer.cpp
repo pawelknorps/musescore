@@ -220,6 +220,16 @@ samples_t Mixer::playbackPositionSamples() const
     return pos / 1000000. * m_outputSpec.sampleRate;
 }
 
+void Mixer::setOutputTap(OutputTap tap)
+{
+    std::atomic_store(&m_outputTap, std::make_shared<OutputTap>(std::move(tap)));
+}
+
+void Mixer::setOutputTapEnabled(bool enabled)
+{
+    m_outputTapEnabled.store(enabled, std::memory_order_relaxed);
+}
+
 samples_t Mixer::process(float* outBuffer, samples_t samplesPerChannel)
 {
     ONLY_AUDIO_ENGINE_THREAD;
@@ -267,6 +277,19 @@ samples_t Mixer::process(float* outBuffer, samples_t samplesPerChannel)
     processAuxChannels(outBuffer, samplesPerChannel);
     processMasterFx(outBuffer, samplesPerChannel);
     completeOutput(outBuffer, samplesPerChannel);
+
+    if (m_outputTapEnabled.load(std::memory_order_relaxed)) {
+        auto tap = std::atomic_load_explicit(&m_outputTap, std::memory_order_acquire);
+        if (tap && *tap) {
+            // playbackPosition() already advanced past this block, so the buffer
+            // begins one block earlier.
+            const double secsPerBlock = m_outputSpec.sampleRate > 0
+                                        ? static_cast<double>(samplesPerChannel) / m_outputSpec.sampleRate : 0.0;
+            const double secsAtBegin = static_cast<double>(playbackPosition()) / 1000000.0 - secsPerBlock;
+            (*tap)(outBuffer, samplesPerChannel, m_outputSpec.audioChannelCount,
+                   m_outputSpec.sampleRate, secsAtBegin);
+        }
+    }
 
     notifyAboutAudioSignalChanges();
 

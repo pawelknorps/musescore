@@ -148,6 +148,10 @@ void AudioMidiPreferencesModel::init()
         emit abletonLinkEnabledChanged();
     });
 
+    notationConfiguration()->abletonLinkAudioEnabledChanged().onNotify(this, [this]() {
+        emit abletonLinkAudioEnabledChanged();
+    });
+
     if (linkController()) {
         linkController()->numPeersChanged().onNotify(this, [this]() {
             emit abletonLinkPeerCountChanged();
@@ -332,6 +336,20 @@ void AudioMidiPreferencesModel::setAbletonLinkEnabled(bool enabled)
     }
 
     notationConfiguration()->setAbletonLinkEnabled(enabled);
+}
+
+bool AudioMidiPreferencesModel::abletonLinkAudioEnabled() const
+{
+    return notationConfiguration()->isAbletonLinkAudioEnabled();
+}
+
+void AudioMidiPreferencesModel::setAbletonLinkAudioEnabled(bool enabled)
+{
+    if (enabled == abletonLinkAudioEnabled()) {
+        return;
+    }
+
+    notationConfiguration()->setAbletonLinkAudioEnabled(enabled);
 }
 
 int AudioMidiPreferencesModel::abletonLinkPeerCount() const

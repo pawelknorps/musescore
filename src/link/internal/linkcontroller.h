@@ -28,6 +28,7 @@
 #include "async/asyncable.h"
 
 #include "actions/iactionsdispatcher.h"
+#include "audio/engine/iaudioengine.h"
 #include "notation/inotationconfiguration.h"
 #include "playback/iplaybackcontroller.h"
 
@@ -44,17 +45,21 @@ class LinkController : public QObject, public ILinkController, public muse::Cont
     muse::GlobalInject<notation::INotationConfiguration> notationConfiguration;
     muse::ContextInject<playback::IPlaybackController> playbackController = { this };
     muse::ContextInject<muse::actions::IActionsDispatcher> dispatcher = { this };
+    muse::ContextInject<muse::audio::engine::IAudioEngine> audioEngine = { this };
 
 public:
     explicit LinkController(const muse::modularity::ContextPtr& iocCtx);
 
     void init();
+    void deinit();
 
     std::size_t numPeers() const override;
     muse::async::Notification numPeersChanged() const override;
 
 private:
     void applyEnabledState();
+    void applyAudioState();
+    void ensureTapRegistered();
     void onLocalPlayingChanged();
     void onLocalTempoChanged();
     void onLinkTempoChanged(double bpm);
@@ -88,5 +93,6 @@ private:
 
     std::size_t m_peers = 0;
     muse::async::Notification m_numPeersChanged;
+    bool m_tapRegistered = false;
 };
 }

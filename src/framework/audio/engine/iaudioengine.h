@@ -21,6 +21,10 @@
  */
 #pragma once
 
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+
 #include "modularity/imoduleinterface.h"
 
 #include "global/async/channel.h"
@@ -44,6 +48,14 @@ public:
     virtual RenderMode mode() const = 0;
     virtual void setMode(const RenderMode newMode) = 0;
     virtual async::Channel<RenderMode> modeChanged() const = 0;
+
+    //! Non-owning tap of the final interleaved output.
+    using OutputTap = std::function<void (const float* interleaved, size_t numFrames, size_t numChannels,
+                                          uint32_t sampleRate, double secondsAtBufferBegin)>;
+    //! Register the tap once at startup. Null disables it.
+    virtual void setOutputTap(OutputTap tap) = 0;
+    //! Cheap runtime gate for the registered tap (safe from any thread).
+    virtual void setOutputTapEnabled(bool enabled) = 0;
 
     using Operation = std::function<void ()>;
     virtual void execOperation(OperationType type, const Operation& func) = 0;

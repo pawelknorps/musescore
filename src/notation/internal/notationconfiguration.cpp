@@ -77,6 +77,7 @@ static const Settings::Key ADD_ACCIDENTAL_ARTICULATIONS_DOTS_TO_NEXT_NOTE_ENTERE
 
 static const Settings::Key IS_MIDI_INPUT_ENABLED(module_name, "io/midi/enableInput");
 static const Settings::Key IS_ABLETON_LINK_ENABLED(module_name, "application/playback/abletonLinkEnabled");
+static const Settings::Key IS_ABLETON_LINK_AUDIO_ENABLED(module_name, "application/playback/abletonLinkAudioEnabled");
 static const Settings::Key START_NOTE_INPUT_AT_SELECTED_NOTE_REST_WHEN_PRESSING_MIDI_KEY(module_name,
                                                                                          "score/startNoteInputAtSelectionWhenPressingMidiKey");
 static const Settings::Key USE_MIDI_INPUT_WRITTEN_PITCH(module_name, "io/midi/useWrittenPitch");
@@ -266,6 +267,11 @@ void NotationConfiguration::init()
     settings()->setDefaultValue(IS_ABLETON_LINK_ENABLED, Val(false));
     settings()->valueChanged(IS_ABLETON_LINK_ENABLED).onReceive(this, [this](const Val&) {
         m_abletonLinkEnabledChanged.notify();
+    });
+
+    settings()->setDefaultValue(IS_ABLETON_LINK_AUDIO_ENABLED, Val(false));
+    settings()->valueChanged(IS_ABLETON_LINK_AUDIO_ENABLED).onReceive(this, [this](const Val&) {
+        m_abletonLinkAudioEnabledChanged.notify();
     });
 
     settings()->setDefaultValue(START_NOTE_INPUT_AT_SELECTED_NOTE_REST_WHEN_PRESSING_MIDI_KEY, Val(true));
@@ -866,6 +872,21 @@ void NotationConfiguration::setAbletonLinkEnabled(bool enabled)
 async::Notification NotationConfiguration::abletonLinkEnabledChanged() const
 {
     return m_abletonLinkEnabledChanged;
+}
+
+bool NotationConfiguration::isAbletonLinkAudioEnabled() const
+{
+    return settings()->value(IS_ABLETON_LINK_AUDIO_ENABLED).toBool();
+}
+
+void NotationConfiguration::setAbletonLinkAudioEnabled(bool enabled)
+{
+    settings()->setSharedValue(IS_ABLETON_LINK_AUDIO_ENABLED, Val(enabled));
+}
+
+async::Notification NotationConfiguration::abletonLinkAudioEnabledChanged() const
+{
+    return m_abletonLinkAudioEnabledChanged;
 }
 
 bool NotationConfiguration::startNoteInputAtSelectedNoteRestWhenPressingMidiKey() const
