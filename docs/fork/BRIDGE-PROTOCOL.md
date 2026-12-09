@@ -48,6 +48,16 @@ to the score range.
   "hand": "right", "velocity": 80 }
 ```
 
+Envelope: `{ "type": "score", "division": 480, "tempoMap": [{"startTick": 0, "bpm": 120}],
+"measures": [{"index": 0, "startTick": 0, "durationTicks": 1920}],
+"tracks": [{"trackId": 1, "name": "Piano", "staffs": [0, 1]}], "notes": [...] }`
+
+- `tempoMap` is required; `startMs`/`durationMs` are derived from it and must be recomputed when
+  tempo changes. Clients may ignore the ms fields and integrate ticks against `tempoMap`.
+- `measures` gives the grid for rulers, loop snapping and practice ranges.
+- `tracks` maps `trackId` to display name and staves; `hand` is per note.
+- There is **no pause message**: `transport.stop` is pause. Setting a loop does not start playback.
+
 - `startTick`/`durationTicks` are authoritative (tempo-independent); `startMs`/`durationMs` are a
   convenience computed from the current tempo map and must be recomputed when tempo changes.
 - `id` is opaque and only stable within one `score` dump. Cut 1 must not rely on it for edits;
