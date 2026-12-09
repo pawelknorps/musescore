@@ -692,6 +692,8 @@ bool Score::cmdPasteStaffList(muse::ByteArray& data, Fraction scale)
             MScore::setError(MsError::DEST_NO_CR);
             return false;
         }
+    } else if (const Note* anchor = m_selection.chordAnchorNote()) {
+        cr = anchor->chord();
     }
 
     if (!cr) {
@@ -726,6 +728,8 @@ bool Score::cmdPasteSymbolList(muse::ByteArray& data)
             MScore::setError(MsError::DEST_NO_CR);
             return false;
         }
+    } else if (const Note* anchor = m_selection.chordAnchorNote()) {
+        cr = anchor->chord();
     }
 
     if (!cr) {

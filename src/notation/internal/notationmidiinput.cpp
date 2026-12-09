@@ -424,21 +424,23 @@ Note* NotationMidiInput::addNoteToScore(const muse::midi::Event& e)
         return nullptr;
     }
 
-    if (sc->activeMidiPitches().empty()) {
-        inputEv.chord = false;
-    } else {
-        inputEv.chord = true;
+    const bool startingChord = sc->activeMidiPitches().empty();
+    inputEv.chord = !startingChord;
+    if (startingChord) {
+        m_extendingExistingChord = false;
     }
 
-    // holding shift while inputting midi will add the new pitch to the prior existing chord
-    if (QGuiApplication::queryKeyboardModifiers() & Qt::ShiftModifier) {
-        mu::engraving::EngravingItem* cr = is.lastSegment()->element(is.track());
-        if (cr && cr->isChord()) {
+    // Shift extends the previous chord without changing its existing spelling.
+    if (is.lastSegment() && QGuiApplication::queryKeyboardModifiers().testFlag(Qt::ShiftModifier)) {
+        const EngravingItem* previous = is.lastSegment()->element(is.track());
+        if (previous && previous->isChord()) {
             inputEv.chord = true;
+            m_extendingExistingChord = true;
         }
     }
 
-    mu::engraving::Note* note = sc->addMidiPitch(inputEv.pitch, inputEv.chord, configuration()->midiUseWrittenPitch().val);
+    Note* note = sc->addMidiPitch(inputEv.pitch, inputEv.chord, configuration()->midiUseWrittenPitch().val,
+                                  !m_extendingExistingChord);
 
     sc->activeMidiPitches().push_back(inputEv);
 

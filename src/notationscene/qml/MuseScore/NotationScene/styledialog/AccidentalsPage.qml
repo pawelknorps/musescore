@@ -61,6 +61,98 @@ StyledFlickable {
 
         StyledGroupBox {
             Layout.fillWidth: true
+            title: qsTrc("notation/editstyle/accidentals", "Courtesy accidentals")
+
+            ColumnLayout {
+                spacing: 12
+
+                ToggleButton {
+                    text: qsTrc("notation/editstyle/accidentals", "Show automatic courtesy accidentals")
+                    checked: accidentalsPageModel.courtesyAccidentalsEnabled.value
+                             && accidentalsPageModel.courtesyAccidentalMeasures.value > 0
+
+                    onToggled: {
+                        const enable = !checked
+                        if (enable && accidentalsPageModel.courtesyAccidentalMeasures.value <= 0) {
+                            accidentalsPageModel.courtesyAccidentalMeasures.value = 1
+                        }
+                        accidentalsPageModel.courtesyAccidentalsEnabled.value = enable
+                    }
+                }
+
+                StyleSpinboxWithReset {
+                    styleItem: accidentalsPageModel.courtesyAccidentalMeasures
+                    label: qsTrc("notation/editstyle/accidentals", "Previous measures (0 disables):")
+                    min: 0
+                    max: 16
+                    decimals: 0
+                    step: 1
+                    labelAreaWidth: -1
+                    controlAreaWidth: spinBoxWidth
+                }
+
+                StyleToggle {
+                    styleItem: accidentalsPageModel.parenthesizeCourtesyAccidentals
+                    text: qsTrc("notation/editstyle/accidentals", "Put courtesy accidentals in parentheses")
+                }
+            }
+        }
+
+        StyledGroupBox {
+            Layout.fillWidth: true
+            title: qsTrc("notation/editstyle/accidentals", "MIDI spelling weights")
+
+            ColumnLayout {
+                spacing: 12
+
+                StyleSpinboxWithReset {
+                    styleItem: accidentalsPageModel.midiChordHomonymPenalty
+                    label: qsTrc("notation/editstyle/accidentals", "Same-note-name penalty:")
+                    min: 0
+                    max: 30
+                    decimals: 0
+                    step: 1
+                    labelAreaWidth: -1
+                    controlAreaWidth: spinBoxWidth
+                }
+
+                StyleSpinboxWithReset {
+                    styleItem: accidentalsPageModel.midiChordKeyInfluence
+                    label: qsTrc("notation/editstyle/accidentals", "Chord key signature influence:")
+                    min: 0
+                    max: 2
+                    decimals: 2
+                    step: 0.1
+                    labelAreaWidth: -1
+                    controlAreaWidth: spinBoxWidth
+                }
+
+                StyleSpinboxWithReset {
+                    styleItem: accidentalsPageModel.midiMelodicKeyWeight
+                    label: qsTrc("notation/editstyle/accidentals", "Melodic key signature weight:")
+                    min: 0
+                    max: 30
+                    decimals: 0
+                    step: 1
+                    labelAreaWidth: -1
+                    controlAreaWidth: spinBoxWidth
+                }
+
+                StyleSpinboxWithReset {
+                    styleItem: accidentalsPageModel.midiMelodicIntervalWeight
+                    label: qsTrc("notation/editstyle/accidentals", "Melodic interval weight:")
+                    min: 0
+                    max: 30
+                    decimals: 0
+                    step: 1
+                    labelAreaWidth: -1
+                    controlAreaWidth: spinBoxWidth
+                }
+            }
+        }
+
+        StyledGroupBox {
+            Layout.fillWidth: true
             title: qsTrc("notation/editstyle/accidentals", "Multiple accidentals in chords")
 
             ColumnLayout {

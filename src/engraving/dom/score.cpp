@@ -25,6 +25,9 @@
  Implementation of class Score (partial).
 */
 
+#include <unordered_set>
+#include <tuple>
+#include <limits>
 #include "score.h"
 
 #include <cmath>
@@ -972,6 +975,159 @@ void Score::changeEnharmonicSpelling(bool both)
                     n->undoChangeProperty(Pid::TPC2, t);
                 } else {
                     n->undoChangeProperty(Pid::TPC1, t);
+                }
+            }
+        }
+    }
+}
+
+static bool isEnharmonicCycleSpelling(int tpc)
+{
+    return tpc >= Tpc::TPC_F_BB && tpc <= Tpc::TPC_B_SS
+           && tpc != Tpc::TPC_F_BB && tpc != Tpc::TPC_C_BB && tpc != Tpc::TPC_E_SS && tpc != Tpc::TPC_B_SS;
+}
+
+static int nextSingleEnharmonic(int tpc, int origin)
+{
+    const bool downward = origin == Tpc::TPC_C_B || origin == Tpc::TPC_C
+                          || origin == Tpc::TPC_F_B || origin == Tpc::TPC_F;
+    const auto order = [origin, downward](int candidate) {
+        const int distance = downward ? candidate - origin : origin - candidate;
+        // Keep the original direction when two alternatives need equally many accidentals.
+        return std::tuple { std::abs(int(tpc2alter(candidate))), distance < 0, distance };
+    };
+
+    int first = origin;
+    while (first - TPC_DELTA_ENHARMONIC >= Tpc::TPC_F_BB) {
+        first -= TPC_DELTA_ENHARMONIC;
+    }
+    if (first < Tpc::TPC_F_BB) {
+        first += TPC_DELTA_ENHARMONIC;
+    }
+
+    int firstAlternative = Tpc::TPC_INVALID;
+    int next = Tpc::TPC_INVALID;
+    for (int candidate = first; candidate <= Tpc::TPC_B_SS; candidate += TPC_DELTA_ENHARMONIC) {
+        if (candidate == origin || !isEnharmonicCycleSpelling(candidate)) {
+            continue;
+        }
+        if (firstAlternative == Tpc::TPC_INVALID || order(candidate) < order(firstAlternative)) {
+            firstAlternative = candidate;
+        }
+        if ((tpc == origin || order(tpc) < order(candidate))
+            && (next == Tpc::TPC_INVALID || order(candidate) < order(next))) {
+            next = candidate;
+        }
+    }
+    if (next != Tpc::TPC_INVALID) {
+        return next;
+    }
+    return isEnharmonicCycleSpelling(origin) || firstAlternative == Tpc::TPC_INVALID ? origin : firstAlternative;
+}
+
+static int chordEnharmonicDelta(const std::vector<Note*>& notes, bool both)
+{
+    int bestDelta = 0;
+    std::pair<int, int> bestCost { std::numeric_limits<int>::max(), 0 };
+    for (int delta : { -TPC_DELTA_ENHARMONIC, TPC_DELTA_ENHARMONIC }) {
+        std::pair<int, int> cost { 0, 0 };
+        bool valid = true;
+        for (const Note* note : notes) {
+            const int candidate = note->tpc() + delta;
+            if (!isEnharmonicCycleSpelling(candidate)
+                || (both && !tpcIsValid((note->concertPitch() ? note->tpc2() : note->tpc1()) + delta))) {
+                valid = false;
+                break;
+            }
+            const int accidental = int(tpc2alter(candidate));
+            cost.first += std::abs(accidental) == 2;
+            cost.second += accidental * accidental;
+        }
+        if (valid && cost < bestCost) {
+            bestDelta = delta;
+            bestCost = cost;
+        }
+    }
+    return bestDelta;
+}
+
+void Score::cycleEnharmonicSpelling(bool both, bool currentOnlyInTransposedPitch)
+{
+    const bool moveToNextString = both;
+    const bool updateBothSpellings = both && (!currentOnlyInTransposedPitch || style().styleB(Sid::concertPitch));
+    Selection& selection = this->selection();
+    std::map<Chord*, std::vector<Note*> > groups;
+    for (Note* note : selection.uniqueNotes(muse::nidx, /*tied*/ false)) {
+        const Staff* staff = note->staff();
+        if (staff->part()->instrument(note->tick())->useDrumset()) {
+            continue;
+        }
+
+        if (staff->isTabStaff(note->tick())) {
+            int string = note->line() + (moveToNextString ? 1 : -1);
+            int fret = staff->part()->stringData(note->tick(), staff->idx())->fret(note->pitch(), string, staff);
+            if (fret != -1) {
+                note->undoChangeProperty(Pid::FRET, fret);
+                note->undoChangeProperty(Pid::STRING, string);
+            }
+            continue;
+        }
+
+        groups[note->chord()].push_back(note);
+    }
+
+    std::unordered_set<const Note*> changed;
+    for (const auto& group : groups) {
+        const auto& notes = group.second;
+        if (std::any_of(notes.begin(), notes.end(), [&changed](const Note* note) {
+            return note->centOffset() != 0.0 || !tpcIsValid(note->tpc()) || changed.count(note);
+        })) {
+            continue;
+        }
+
+        Note* first = notes.front();
+        const int current = first->tpc();
+        auto& cycle = selection.enharmonicCycle(first);
+        const bool continuing = cycle.last == current && cycle.both == updateBothSpellings;
+        if (!continuing) {
+            cycle = { current, current, updateBothSpellings };
+        }
+
+        int delta = 0;
+        if (notes.size() == 1) {
+            delta = nextSingleEnharmonic(current, cycle.origin) - current;
+        } else if (current != cycle.origin) {
+            const int toOrigin = cycle.origin - current;
+            const bool canReturnToOrigin = std::all_of(notes.begin(), notes.end(), [toOrigin](const Note* note) {
+                return isEnharmonicCycleSpelling(note->tpc() + toOrigin);
+            });
+            if (canReturnToOrigin) {
+                delta = toOrigin;
+            } else {
+                delta = chordEnharmonicDelta(notes, updateBothSpellings);
+            }
+        } else {
+            delta = chordEnharmonicDelta(notes, updateBothSpellings);
+        }
+
+        if (delta == 0) {
+            continue;
+        }
+
+        cycle.last = current + delta;
+        for (Note* note : notes) {
+            const int tpc = note->tpc() + delta;
+            for (Note* tied : note->tiedNotes()) {
+                if (!changed.insert(tied).second) {
+                    continue;
+                }
+                tied->undoSetTpc(tpc);
+                if (updateBothSpellings || tied->staff()->part()->instrument(tied->tick())->transpose().isZero()) {
+                    const int otherTpc = tied->concertPitch() ? tied->tpc2() : tied->tpc1();
+                    const int transposedTpc = notes.size() > 1 ? otherTpc + delta : tied->transposeTpc(tpc);
+                    if (tpcIsValid(transposedTpc)) {
+                        tied->undoChangeProperty(tied->concertPitch() ? Pid::TPC2 : Pid::TPC1, transposedTpc);
+                    }
                 }
             }
         }
@@ -3113,9 +3269,8 @@ void Score::padToggle(Pad p, bool toggleForSelectionOnly)
                     m_is.moveToNextInputPos();
                 } else {
                     if (usingNoteEntryMethod(NoteEntryMethod::RHYTHM)) {
-                        const EngravingItem* selectedItem = score()->selection().element();
-                        if (selectedItem && selectedItem->isNote()) {
-                            m_is.setNotes({ toNote(selectedItem)->noteVal() });
+                        if (const Note* note = selection().chordAnchorNote()) {
+                            m_is.setNotes({ note->noteVal() });
                         }
                     }
 
@@ -3363,6 +3518,25 @@ void Score::select(const std::vector<EngravingItem*>& items, SelectType type, st
     if (!m_selection.elements().empty()) {
         onFocusedItemChanged(m_selection.elements().back());
     }
+}
+
+void Score::selectChordNotes(Note* activeNote)
+{
+    const std::vector<Note*>& notes = activeNote->chord()->notes();
+    if (notes.size() == 1) {
+        select(activeNote);
+        return;
+    }
+
+    Note* firstNote = notes.front() == activeNote ? notes[1] : notes.front();
+    doSelect(firstNote, SelectType::SINGLE, 0);
+    for (Note* note : notes) {
+        if (note != firstNote && note != activeNote) {
+            doSelect(note, SelectType::ADD, 0);
+        }
+    }
+    // The last item in a list selection has focus.
+    select(activeNote, SelectType::ADD);
 }
 
 void Score::doSelect(EngravingItem* e, SelectType type, staff_idx_t staffIdx)

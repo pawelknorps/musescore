@@ -124,6 +124,10 @@ void MScoreErrorsController::checkAndShowMScoreError()
     case MsError::NO_DEST:
         title = muse::trc("notation", "No destination to paste");
         break;
+    case MsError::SOURCE_GRACE_CHORD:
+        title = muse::trc("notation", "This selection cannot be copied");
+        message = muse::trc("notation", "Select a range that includes the main note of this grace chord and try again.");
+        break;
     case MsError::SOURCE_PARTIAL_TUPLET:
         title = muse::trc("notation", "This selection cannot be copied");
         message = muse::trc("notation", "Please select all notes that are part of this tuplet and try again.");

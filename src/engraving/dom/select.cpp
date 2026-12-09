@@ -25,6 +25,8 @@
  Implementation of class Selection plus other selection related functions.
 */
 
+#include <algorithm>
+
 #include "global/containers.h"
 #include "global/io/buffer.h"
 
@@ -148,9 +150,39 @@ EngravingItem* Selection::element() const
     return ((state() != SelState::RANGE) && (m_el.size() == 1)) ? m_el[0] : 0;
 }
 
+Note* Selection::chordAnchorNote() const
+{
+    if (!isList() || m_el.empty() || !m_el.back()->isNote()) {
+        return nullptr;
+    }
+
+    Note* anchor = toNote(m_el.back());
+    if (isSingle()) {
+        return anchor;
+    }
+
+    const Chord* chord = anchor->chord();
+    if (m_el.size() != chord->notes().size()) {
+        return nullptr;
+    }
+
+    const bool allNotesOfChord = std::all_of(m_el.begin(), m_el.end(), [chord](const EngravingItem* item) {
+        return item->isNote() && toNote(item)->chord() == chord;
+    });
+    return allNotesOfChord ? anchor : nullptr;
+}
+
+EngravingItem* Selection::anchorElement() const
+{
+    if (EngravingItem* item = element()) {
+        return item;
+    }
+    return chordAnchorNote();
+}
+
 ChordRest* Selection::cr() const
 {
-    EngravingItem* e = element();
+    EngravingItem* e = anchorElement();
     if (!e) {
         return 0;
     }
@@ -464,6 +496,7 @@ void Selection::clear()
             }
         }
     }
+    m_enharmonicCycles.clear();
     m_el.clear();
     m_startSegment  = 0;
     m_endSegment    = 0;
@@ -479,6 +512,7 @@ void Selection::remove(EngravingItem* el)
     const bool removed = muse::remove(m_el, el);
     el->setSelected(false);
     if (removed) {
+        m_enharmonicCycles.clear();
         updateState();
     }
 }
@@ -505,6 +539,7 @@ void Selection::add(EngravingItem* el)
         LOGE() << "selection locked, reason: " << lockReason();
         return;
     }
+    m_enharmonicCycles.clear();
     m_el.push_back(el);
     update();
 }
@@ -876,6 +911,7 @@ void Selection::setRange(Segment* startSegment, Segment* endSegment, staff_idx_t
     assert(staffEnd > staffStart && staffEnd <= m_score->nstaves());
     assert(!(endSegment && !startSegment));
 
+    m_enharmonicCycles.clear();
     m_startSegment  = startSegment;
     m_endSegment = endSegment;
     m_activeSegment = endSegment;
@@ -1003,7 +1039,7 @@ void Selection::updateState()
         setState(SelState::LIST);
     }
 
-    const EngravingItem* e = element();
+    const EngravingItem* e = anchorElement();
     if (!e) {
         return;
     }
@@ -1025,6 +1061,7 @@ void Selection::setState(SelState s)
         return;
     }
 
+    m_enharmonicCycles.clear();
     m_state = s;
     m_score->setSelectionChanged(true);
 }
@@ -1033,6 +1070,9 @@ String Selection::mimeType() const
 {
     switch (m_state) {
     case SelState::LIST:
+        if (!isSingle() && chordAnchorNote()) {
+            return String::fromAscii(mimeStaffListFormat);
+        }
         return isSingle() ? String::fromAscii(mimeSymbolFormat) : String::fromAscii(mimeSymbolListFormat);
     case SelState::RANGE:
         return String::fromAscii(mimeStaffListFormat);
@@ -1051,6 +1091,16 @@ muse::ByteArray Selection::mimeData() const
     case SelState::LIST:
         if (isSingle()) {
             a = element()->mimeData();
+        } else if (const Note* anchor = chordAnchorNote()) {
+            const Chord* chord = anchor->chord();
+            SelectionFilter filter;
+            filter.setFiltered(VoicesSelectionFilterTypes::ALL, false);
+            filter.setFiltered(static_cast<VoicesSelectionFilterTypes>(1u << chord->voice()), true);
+            filter.setFiltered(ElementsSelectionFilterTypes::ALL, false);
+
+            Segment* segment = chord->segment();
+            const staff_idx_t staff = chord->staffIdx();
+            a = staffMimeData(filter, staff, staff + 1, chord->tick(), chord->endTick(), segment, segment->next1MM());
         } else {
             a = symbolListMimeData();
         }
@@ -1058,7 +1108,7 @@ muse::ByteArray Selection::mimeData() const
     case SelState::NONE:
         break;
     case SelState::RANGE:
-        a = staffMimeData();
+        a = staffMimeData(selectionFilter(), staffStart(), staffEnd(), tickStart(), tickEnd(), m_startSegment, m_endSegment);
         break;
     }
     return a;
@@ -1090,7 +1140,8 @@ static Fraction firstElementInTrack(Segment* startSeg, Segment* endSeg, track_id
     return Fraction(-1, 1);
 }
 
-muse::ByteArray Selection::staffMimeData() const
+muse::ByteArray Selection::staffMimeData(const SelectionFilter& selectionFilter, staff_idx_t firstStaff, staff_idx_t endStaff,
+                                         const Fraction& firstTick, const Fraction& endTick, Segment* seg1, Segment* seg2) const
 {
     Buffer buffer;
     buffer.open(IODevice::WriteOnly);
@@ -1098,32 +1149,29 @@ muse::ByteArray Selection::staffMimeData() const
 
     xml.startDocument();
 
-    SelectionFilter filter = selectionFilter();
+    SelectionFilter filter = selectionFilter;
     Fraction curTick;
 
-    Fraction ticks = tickEnd() - tickStart();
-    int staves = static_cast<int>(staffEnd() - staffStart());
+    Fraction ticks = endTick - firstTick;
+    int staves = static_cast<int>(endStaff - firstStaff);
 
     XmlWriter::Attributes staffListAttributes = {
         { "version", (MScore::testMode ? "2.00" : Constants::MSC_VERSION_STR) },
-        { "tick", tickStart().toString() },
+        { "tick", firstTick.toString() },
         { "len", ticks.toString() },
-        { "staff", staffStart() },
+        { "staff", firstStaff },
         { "staves", staves },
     };
 
     // Note: canCopy() ensures that the whole selection has a single time stretch ratio.
-    Fraction timeStretch = score()->staff(staffStart())->timeStretch(tickStart());
+    Fraction timeStretch = score()->staff(firstStaff)->timeStretch(firstTick);
     if (timeStretch != Fraction(1, 1)) {
         staffListAttributes.push_back({ "timeStretch", timeStretch.toString() });
     }
 
     xml.startElement("StaffList", staffListAttributes);
 
-    Segment* seg1 = m_startSegment;
-    Segment* seg2 = m_endSegment;
-
-    for (staff_idx_t staffIdx = staffStart(); staffIdx < staffEnd(); ++staffIdx) {
+    for (staff_idx_t staffIdx = firstStaff; staffIdx < endStaff; ++staffIdx) {
         track_idx_t startTrack = staffIdx * VOICES;
         track_idx_t endTrack   = startTrack + VOICES;
 
@@ -1141,7 +1189,7 @@ muse::ByteArray Selection::staffMimeData() const
         xml.startElement("voiceOffset");
         for (voice_idx_t voice = 0; voice < VOICES; voice++) {
             if (hasElementInTrack(seg1, seg2, startTrack + voice) && filter.canSelectVoice(voice)) {
-                Fraction offset = firstElementInTrack(seg1, seg2, startTrack + voice) - tickStart();
+                Fraction offset = firstElementInTrack(seg1, seg2, startTrack + voice) - firstTick;
                 xml.tag("voice", { { "id", voice } }, offset.ticks());
             }
         }
@@ -1410,7 +1458,7 @@ std::vector<Note*> Selection::noteList(track_idx_t selTrack) const
 //     return error if element is part of a tuplet/tremolo, but not the start
 //---------------------------------------------------------
 
-static MsError checkStartForPartialCopy(EngravingItem* e)
+static MsError checkStartForPartialCopy(const EngravingItem* e)
 {
     if (!e || !e->isChordRest()) {
         return MsError::MS_NO_ERROR;
@@ -1446,7 +1494,7 @@ static MsError checkStartForPartialCopy(EngravingItem* e)
 //     return error if element is part of a tuplet/tremolo, but not the end
 //---------------------------------------------------------
 
-static MsError checkEndForPartialCopy(EngravingItem* e, const Fraction& endTick)
+static MsError checkEndForPartialCopy(const EngravingItem* e, const Fraction& endTick)
 {
     if (!e || !e->isChordRest()) {
         return MsError::MS_NO_ERROR;
@@ -1455,7 +1503,7 @@ static MsError checkEndForPartialCopy(EngravingItem* e, const Fraction& endTick)
     const ChordRest* cr = toChordRest(e);
     if (cr->tuplet()) {
         // check that complete tuplet is selected, all the way up to top level
-        Tuplet* tuplet = cr->tuplet();
+        const Tuplet* tuplet = cr->tuplet();
         while (tuplet) {
             if (tuplet->elements().back() != e) {
                 return MsError::SOURCE_PARTIAL_TUPLET;
@@ -1490,6 +1538,24 @@ static MsError checkEndForPartialCopy(EngravingItem* e, const Fraction& endTick)
 
 bool Selection::canCopy() const
 {
+    if (isList() && !isSingle()) {
+        if (const Note* anchor = chordAnchorNote()) {
+            const Chord* chord = anchor->chord();
+            if (chord->isGrace()) {
+                MScore::setError(MsError::SOURCE_GRACE_CHORD);
+                return false;
+            }
+            MsError error = checkStartForPartialCopy(chord);
+            if (error == MsError::MS_NO_ERROR) {
+                error = checkEndForPartialCopy(chord, chord->endTick());
+            }
+            if (error != MsError::MS_NO_ERROR) {
+                MScore::setError(error);
+                return false;
+            }
+        }
+    }
+
     if (m_state != SelState::RANGE) {
         return true;
     }

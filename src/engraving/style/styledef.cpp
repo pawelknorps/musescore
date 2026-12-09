@@ -243,6 +243,13 @@ const std::array<StyleDef::StyleValue, size_t(Sid::STYLES)> StyleDef::styleValue
     styleDef(accidentalDistance,                         0.25_sp),
     styleDef(accidentalNoteDistance,                     0.25_sp),
     styleDef(bracketedAccidentalPadding,                 0.175_sp), //padding inside parentheses for bracketed accidentals
+    styleDef(courtesyAccidentalMeasures,                           0),
+    styleDef(courtesyAccidentalsEnabled,                           true),
+    styleDef(parenthesizeCourtesyAccidentals,                      false),
+    styleDef(midiChordHomonymPenalty,                              4),
+    styleDef(midiChordKeyInfluence,                                0.5),
+    styleDef(midiMelodicKeyWeight,                                 4),
+    styleDef(midiMelodicIntervalWeight,                            1),
     styleDef(alignAccidentalsLeft,                       false),          // OBSOLETE
 
     styleDef(accidentalOrderFollowsNoteDisplacement,     false),

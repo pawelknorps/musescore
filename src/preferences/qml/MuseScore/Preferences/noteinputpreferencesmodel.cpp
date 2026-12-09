@@ -43,6 +43,10 @@ void NoteInputPreferencesModel::load()
         emit useNoteInputCursorInInputByDurationChanged(useNoteInputCursorInInputByDuration());
     });
 
+    notationConfiguration()->useLegacyEnharmonicShortcutsChanged().onNotify(this, [this]() {
+        emit useLegacyEnharmonicShortcutsChanged();
+    });
+
     notationConfiguration()->isMidiInputEnabledChanged().onNotify(this, [this]() {
         emit midiInputEnabledChanged(midiInputEnabled());
     });
@@ -147,6 +151,16 @@ bool NoteInputPreferencesModel::useNoteInputCursorInInputByDuration() const
     return notationConfiguration()->useNoteInputCursorInInputByDuration();
 }
 
+bool NoteInputPreferencesModel::useLegacyEnharmonicShortcuts() const
+{
+    return notationConfiguration()->useLegacyEnharmonicShortcuts();
+}
+
+QString NoteInputPreferencesModel::enharmonicShortcutDescription() const
+{
+    return mu::notation::ChangeEnharmonicSpellingDefaultCommand::descriptionFor(useLegacyEnharmonicShortcuts()).qTranslated();
+}
+
 bool NoteInputPreferencesModel::midiInputEnabled() const
 {
     return notationConfiguration()->isMidiInputEnabled();
@@ -247,6 +261,13 @@ void NoteInputPreferencesModel::setUseNoteInputCursorInInputByDuration(bool valu
     }
 
     notationConfiguration()->setUseNoteInputCursorInInputByDuration(value);
+}
+
+void NoteInputPreferencesModel::setUseLegacyEnharmonicShortcuts(bool value)
+{
+    if (value != useLegacyEnharmonicShortcuts()) {
+        notationConfiguration()->setUseLegacyEnharmonicShortcuts(value);
+    }
 }
 
 void NoteInputPreferencesModel::setMidiInputEnabled(bool value)

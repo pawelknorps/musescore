@@ -39,6 +39,7 @@ class NoteheadSettingsModel : public AbstractInspectorModel
     Q_PROPERTY(mu::inspector::PropertyItem * headGroup READ headGroup CONSTANT)
     Q_PROPERTY(mu::inspector::PropertyItem * headType READ headType CONSTANT)
     Q_PROPERTY(mu::inspector::PropertyItem * headSystem READ headSystem CONSTANT)
+    Q_PROPERTY(mu::inspector::PropertyItem * hideCourtesyAccidental READ hideCourtesyAccidental CONSTANT)
     Q_PROPERTY(mu::inspector::PropertyItem * dotPosition READ dotPosition CONSTANT)
     Q_PROPERTY(mu::inspector::PropertyItem * offset READ offset CONSTANT)
     Q_PROPERTY(bool isTrillCueNote READ isTrillCueNote NOTIFY isTrillCueNoteChanged)
@@ -53,6 +54,7 @@ public:
     PropertyItem* headGroup() const;
     PropertyItem* headType() const;
     PropertyItem* headSystem() const;
+    PropertyItem* hideCourtesyAccidental() const;
     PropertyItem* dotPosition() const;
     PropertyItem* offset() const;
     bool isTrillCueNote() const;
@@ -83,6 +85,7 @@ private:
     PropertyItem* m_headGroup = nullptr;
     PropertyItem* m_headType = nullptr;
     PropertyItem* m_headSystem = nullptr;
+    PropertyItem* m_hideCourtesyAccidental = nullptr;
     PropertyItem* m_dotPosition = nullptr;
     PointFPropertyItem* m_offset = nullptr;
     bool m_isTrillCueNote = false;

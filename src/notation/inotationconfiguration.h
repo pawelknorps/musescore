@@ -137,6 +137,10 @@ public:
     virtual void setPartStyleFilePath(const muse::io::path_t& path) = 0;
     virtual muse::async::Channel<muse::io::path_t> partStyleFilePathChanged() const = 0;
 
+    virtual bool useLegacyEnharmonicShortcuts() const = 0;
+    virtual void setUseLegacyEnharmonicShortcuts(bool enabled) = 0;
+    virtual muse::async::Notification useLegacyEnharmonicShortcutsChanged() const = 0;
+
     virtual NoteInputMethod defaultNoteInputMethod() const = 0;
     virtual void setDefaultNoteInputMethod(NoteInputMethod method) = 0;
     virtual muse::async::Notification defaultNoteInputMethodChanged() const = 0;

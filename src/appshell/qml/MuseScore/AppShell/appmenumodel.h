@@ -28,6 +28,7 @@
 #include "muse_framework_config.h"
 
 #include "modularity/ioc.h"
+#include "notation/inotationconfiguration.h"
 #include "actions/iactionsdispatcher.h"
 #include "context/iglobalcontext.h"
 #include "extensions/iextensionsprovider.h"
@@ -63,6 +64,7 @@ public:
     muse::GlobalInject<muse::update::IUpdateConfiguration> updateConfiguration;
     muse::GlobalInject<IAppShellConfiguration> configuration;
     muse::GlobalInject<muse::IGlobalConfiguration> globalConfiguration;
+    muse::GlobalInject<notation::INotationConfiguration> notationConfiguration;
     muse::GlobalInject<project::IProjectConfiguration> projectConfiguration;
     muse::ContextInject<muse::ui::IUiActionsRegister> uiActionsRegister = { this };
     muse::ContextInject<IAppMenuModelHook> appMenuModelHook = { this };
@@ -85,6 +87,7 @@ public:
 
 private:
     void setupConnections();
+    void updateEnharmonicSpellingDescription();
 
     void onActionsStateChanges(const muse::actions::ActionCodeList& codes) override;
 

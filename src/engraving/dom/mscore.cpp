@@ -107,6 +107,7 @@ std::string MScore::errorToString(MsError err)
     case MsError::CANNOT_REMOVE_TIME_TUPLET: return "CANNOT_REMOVE_TIME_TUPLET";
     case MsError::CANNOT_REMOVE_TIME_MEASURE_REPEAT: return "CANNOT_REMOVE_TIME_MEASURE_REPEAT";
     case MsError::NO_DEST: return "NO_DEST";
+    case MsError::SOURCE_GRACE_CHORD: return "SOURCE_GRACE_CHORD";
     case MsError::SOURCE_PARTIAL_TUPLET: return "SOURCE_PARTIAL_TUPLET";
     case MsError::DEST_TUPLET: return "DEST_TUPLET";
     case MsError::TUPLET_CROSSES_BAR: return "TUPLET_CROSSES_BAR";

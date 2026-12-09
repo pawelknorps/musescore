@@ -343,6 +343,20 @@ muse::async::Channel<muse::io::path_t> NotationConfigurationStub::partStyleFileP
     return ch;
 }
 
+bool NotationConfigurationStub::useLegacyEnharmonicShortcuts() const
+{
+    return false;
+}
+
+void NotationConfigurationStub::setUseLegacyEnharmonicShortcuts(bool)
+{
+}
+
+muse::async::Notification NotationConfigurationStub::useLegacyEnharmonicShortcutsChanged() const
+{
+    return {};
+}
+
 NoteInputMethod NotationConfigurationStub::defaultNoteInputMethod() const
 {
     return NoteInputMethod::UNKNOWN;

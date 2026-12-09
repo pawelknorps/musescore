@@ -25,6 +25,7 @@ import Muse.Ui
 import Muse.UiComponents
 import MuseScore.Preferences
 
+import "internal"
 import "internal/NoteInput"
 
 PreferencesPage {
@@ -191,6 +192,42 @@ PreferencesPage {
 
             onWarnGuitarBendsChangeRequested: function(warn) {
                 noteInputModel.warnGuitarBends = warn
+            }
+        }
+
+        SeparatorLine {}
+
+        BaseSection {
+            id: enharmonicSection
+
+            title: qsTrc("preferences", "Enharmonic spelling")
+            navigation.section: root.navigationSection
+            navigation.order: root.navigationOrderStart + 7
+
+            CheckBox {
+                width: parent.width
+                text: qsTrc("preferences", "Apply enharmonic changes to both pitch modes with the main shortcut")
+                checked: noteInputModel.useLegacyEnharmonicShortcuts
+
+                navigation.name: "UseLegacyEnharmonicShortcuts"
+                navigation.panel: enharmonicSection.navigation
+                navigation.row: 0
+
+                onClicked: noteInputModel.useLegacyEnharmonicShortcuts = !checked
+            }
+
+            StyledTextLabel {
+                width: parent.width
+                horizontalAlignment: Qt.AlignLeft
+                wrapMode: Text.WordWrap
+                text: noteInputModel.enharmonicShortcutDescription
+            }
+
+            StyledTextLabel {
+                width: parent.width
+                horizontalAlignment: Qt.AlignLeft
+                wrapMode: Text.WordWrap
+                text: qsTrc("preferences", "Enable this option to restore the original behavior of the J and Ctrl+J shortcuts. This can be useful if you enter music in written pitch first and plan to edit a concert pitch version later. In most cases, leave this option disabled.")
             }
         }
     }

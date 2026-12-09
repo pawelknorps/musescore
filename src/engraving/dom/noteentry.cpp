@@ -765,7 +765,7 @@ Ret Score::insertChordByInsertingTime(const Position& pos)
     //    - check voices
     //    - split chord/rest
 
-    EngravingItem* el = selection().element();
+    EngravingItem* el = selection().anchorElement();
     if (!el || !(el->isNote() || el->isRest())) {
         return make_ret(Ret::Code::UnknownError);
     }

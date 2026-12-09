@@ -698,7 +698,8 @@ ChordRest* Score::prevMeasure(ChordRest* element, bool mmRest)
 
 EngravingItem* Score::nextElement()
 {
-    EngravingItem* e = getSelectedElement();
+    EngravingItem* selectedElement = selection().anchorElement();
+    EngravingItem* e = selectedElement;
     if (!e) {
         return nullptr;
     }
@@ -752,8 +753,7 @@ EngravingItem* Score::nextElement()
         case ElementType::TAPPING:
         {
             TappingHalfSlur* halfSlurAbove = toTapping(e)->halfSlurAbove();
-            EngravingItem* selEl = getSelectedElement();
-            if (halfSlurAbove && !(selEl && selEl->isTappingHalfSlurSegment())) {
+            if (halfSlurAbove && !selectedElement->isTappingHalfSlurSegment()) {
                 return halfSlurAbove->frontSegment();
             }
             break;
@@ -852,8 +852,6 @@ EngravingItem* Score::nextElement()
         case ElementType::FBOX: {
             auto boxChildren = toChildPairsSet(e);
 
-            EngravingItem* selectedElement = getSelectedElement();
-
             if ((selectedElement->isVBox()
                  || selectedElement->isHBox()
                  || selectedElement->isTBox()) && !boxChildren.empty()) {
@@ -946,7 +944,8 @@ EngravingItem* Score::nextElement()
 
 EngravingItem* Score::prevElement()
 {
-    EngravingItem* e = getSelectedElement();
+    EngravingItem* selectedElement = selection().anchorElement();
+    EngravingItem* e = selectedElement;
     if (!e) {
         return nullptr;
     }
@@ -1110,8 +1109,6 @@ EngravingItem* Score::prevElement()
         case ElementType::TBOX:
         case ElementType::FBOX: {
             auto boxChildren = toChildPairsSet(e);
-
-            EngravingItem* selectedElement = getSelectedElement();
 
             for (auto child = boxChildren.rbegin(); child != boxChildren.rend(); child++) {
                 if (selectedElement != child->first) {

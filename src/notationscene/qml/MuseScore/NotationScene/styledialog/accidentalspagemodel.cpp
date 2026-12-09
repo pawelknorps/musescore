@@ -26,6 +26,13 @@ using namespace mu::notation;
 AccidentalsPageModel::AccidentalsPageModel(QObject* parent)
     : AbstractStyleDialogModel(parent, {
     StyleId::bracketedAccidentalPadding,
+    StyleId::courtesyAccidentalsEnabled,
+    StyleId::courtesyAccidentalMeasures,
+    StyleId::parenthesizeCourtesyAccidentals,
+    StyleId::midiChordHomonymPenalty,
+    StyleId::midiChordKeyInfluence,
+    StyleId::midiMelodicKeyWeight,
+    StyleId::midiMelodicIntervalWeight,
 
     StyleId::accidentalOrderFollowsNoteDisplacement,
     StyleId::alignAccidentalOctavesAcrossSubChords,
@@ -38,6 +45,41 @@ AccidentalsPageModel::AccidentalsPageModel(QObject* parent)
 StyleItem* AccidentalsPageModel::bracketedAccidentalPadding() const
 {
     return styleItem(StyleId::bracketedAccidentalPadding);
+}
+
+StyleItem* AccidentalsPageModel::courtesyAccidentalsEnabled() const
+{
+    return styleItem(StyleId::courtesyAccidentalsEnabled);
+}
+
+StyleItem* AccidentalsPageModel::courtesyAccidentalMeasures() const
+{
+    return styleItem(StyleId::courtesyAccidentalMeasures);
+}
+
+StyleItem* AccidentalsPageModel::parenthesizeCourtesyAccidentals() const
+{
+    return styleItem(StyleId::parenthesizeCourtesyAccidentals);
+}
+
+StyleItem* AccidentalsPageModel::midiChordHomonymPenalty() const
+{
+    return styleItem(StyleId::midiChordHomonymPenalty);
+}
+
+StyleItem* AccidentalsPageModel::midiChordKeyInfluence() const
+{
+    return styleItem(StyleId::midiChordKeyInfluence);
+}
+
+StyleItem* AccidentalsPageModel::midiMelodicKeyWeight() const
+{
+    return styleItem(StyleId::midiMelodicKeyWeight);
+}
+
+StyleItem* AccidentalsPageModel::midiMelodicIntervalWeight() const
+{
+    return styleItem(StyleId::midiMelodicIntervalWeight);
 }
 
 StyleItem* AccidentalsPageModel::accidFollowNoteOffset() const

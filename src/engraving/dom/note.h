@@ -507,6 +507,7 @@ private:
     bool m_overrideBendVisibilityRules = false;
 
     bool m_hideGeneratedParens = false;
+    bool m_hideCourtesyAccidental = false;
 
     SlideType m_slideToType = SlideType::Undefined;
     SlideType m_slideFromType = SlideType::Undefined;

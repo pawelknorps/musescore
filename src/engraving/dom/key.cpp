@@ -417,6 +417,24 @@ void AccidentalState::setForceRestateAccidental(int line, bool forceRestate)
     m_forceRestateAccidental[line] = forceRestate;
 }
 
+void AccidentalState::rememberCourtesyAccidental(int line, AccidentalVal val)
+{
+    if (line >= MIN_ACC_STATE && line < MAX_ACC_STATE) {
+        m_courtesyAccidentals[line] = val;
+    }
+}
+
+bool AccidentalState::takeCourtesyAccidental(int line, AccidentalVal val)
+{
+    if (line < MIN_ACC_STATE || line >= MAX_ACC_STATE) {
+        return false;
+    }
+    auto& previous = m_courtesyAccidentals[line];
+    const bool courtesy = previous && *previous != val;
+    previous.reset();
+    return courtesy;
+}
+
 //---------------------------------------------------------
 //   degInKey
 //    degree to "absolute degree"

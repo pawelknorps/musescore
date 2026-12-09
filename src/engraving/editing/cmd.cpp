@@ -5101,9 +5101,9 @@ bool Score::resolveNoteInputParams(int note, bool addFlag, NoteInputParams& out)
     static const int tab[] = { 0, 2, 4, 5, 7, 9, 11 };
 
     // if adding notes, add above the upNote of the current chord
-    EngravingItem* el = selection().element();
-    if (addFlag && el && el->isNote()) {
-        Chord* chord = toNote(el)->chord();
+    const Note* anchor = addFlag ? selection().chordAnchorNote() : nullptr;
+    if (anchor) {
+        Chord* chord = anchor->chord();
         Note* n      = chord->upNote();
         int tpc = n->tpc();
         octave = (n->epitch() - int(tpc2alter(tpc))) / PITCH_DELTA_OCTAVE;
@@ -5181,9 +5181,7 @@ void Score::cmdAddPitch(int step, bool addFlag, bool insert)
     insert = insert || inputState().usingNoteEntryMethod(NoteEntryMethod::TIMEWISE);
     Position pos;
     if (addFlag) {
-        EngravingItem* el = selection().element();
-        if (el && el->isNote()) {
-            Note* selectedNote = toNote(el);
+        if (Note* selectedNote = selection().chordAnchorNote()) {
             Chord* chord  = selectedNote->chord();
             Segment* seg  = chord->segment();
             pos.segment   = seg;

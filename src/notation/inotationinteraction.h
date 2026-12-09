@@ -265,7 +265,7 @@ public:
     virtual void fillSelectionWithSlashes() = 0;
     virtual void replaceSelectedNotesWithSlashes() = 0;
 
-    virtual void changeEnharmonicSpelling(bool both) = 0;
+    virtual void changeEnharmonicSpelling(bool both, bool currentOnlyInTransposedPitch) = 0;
     virtual void spellPitches() = 0;
     virtual void spellPitchesWithSharps() = 0;
     virtual void spellPitchesWithFlats() = 0;

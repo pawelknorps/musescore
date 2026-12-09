@@ -99,6 +99,11 @@ bool AppMenuModel::isGlobalMenuAvailable()
 
 void AppMenuModel::setupConnections()
 {
+    updateEnharmonicSpellingDescription();
+    notationConfiguration()->useLegacyEnharmonicShortcutsChanged().onNotify(this, [this]() {
+        updateEnharmonicSpellingDescription();
+    }, Asyncable::Mode::SetReplace);
+
     recentFilesController()->recentFilesListChanged().onReceive(this, [this](const RecentFilesChange&) {
         MenuItem& recentScoreListItem = findMenu("menu-file-open");
 
@@ -372,6 +377,17 @@ MenuItem* AppMenuModel::makeFormatMenu()
     return makeMenu(TranslatableString("appshell/menu/format", "F&ormat"), formatItems, "menu-format");
 }
 
+void AppMenuModel::updateEnharmonicSpellingDescription()
+{
+    MenuItem& item = findItem(ActionCode("enh-both"));
+    ui::UiAction action = item.action();
+    action.description = notationConfiguration()->useLegacyEnharmonicShortcuts()
+                         ? TranslatableString("action", "Changes both spellings in either pitch mode.")
+                         : TranslatableString("action",
+                                              "Changes both spellings in concert pitch mode, and only the written spelling in transposed pitch mode.");
+    item.setAction(action);
+}
+
 MenuItem* AppMenuModel::makeToolsMenu()
 {
     MenuItemList voicesItems {
@@ -391,6 +407,7 @@ MenuItem* AppMenuModel::makeToolsMenu()
     MenuItemList enharmonicSpellingItems {
         makeMenuItem("enh-both"),
         makeMenuItem("enh-current"),
+        makeMenuItem("enh-both-pitch-modes"),
         makeMenuItem("pitch-spell"),
     };
 

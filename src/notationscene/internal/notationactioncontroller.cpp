@@ -420,8 +420,13 @@ void NotationActionController::init()
     registerAction("add-parentheses", &Interaction::addBracketsToSelection, BracketsType::Parentheses);
     registerAction("add-braces", &Interaction::addBracketsToSelection, BracketsType::Braces);
 
-    registerAction("enh-both", &Interaction::changeEnharmonicSpelling, true);
-    registerAction("enh-current", &Interaction::changeEnharmonicSpelling, false);
+    registerAction("enh-both", [this]() {
+        if (auto interaction = currentNotationInteraction()) {
+            interaction->changeEnharmonicSpelling(true, !configuration()->useLegacyEnharmonicShortcuts());
+        }
+    });
+    registerAction("enh-current", &Interaction::changeEnharmonicSpelling, false, false);
+    registerAction("enh-both-pitch-modes", &Interaction::changeEnharmonicSpelling, true, false);
 
     registerAction("edit-element", &Controller::startEditSelectedElement);
     registerAction("edit-text", &Controller::startEditSelectedText);
@@ -1328,6 +1333,10 @@ void NotationActionController::cutSelection()
     TRACEFUNC;
     auto interaction = currentNotationInteraction();
     if (!interaction) {
+        return;
+    }
+    if (!interaction->selection()->canCopy()) {
+        interaction->checkAndShowError();
         return;
     }
     interaction->copySelection();
@@ -2303,7 +2312,14 @@ bool NotationActionController::hasSelection() const
 mu::engraving::EngravingItem* NotationActionController::selectedElement() const
 {
     auto selection = currentNotationSelection();
-    return selection ? selection->element() : nullptr;
+    if (!selection) {
+        return nullptr;
+    }
+    if (EngravingItem* element = selection->element()) {
+        return element;
+    }
+    const mu::engraving::Score* score = currentNotationScore();
+    return score ? score->selection().chordAnchorNote() : nullptr;
 }
 
 bool NotationActionController::noteOrRestSelected() const

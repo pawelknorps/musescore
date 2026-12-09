@@ -69,6 +69,7 @@ static const Settings::Key MOUSE_ZOOM_PRECISION(module_name, "ui/canvas/zoomPrec
 static const Settings::Key USER_STYLES_PATH(module_name, "application/paths/myStyles");
 static const Settings::Key USER_MUSIC_FONTS_PATH(module_name, "application/paths/myMusicFonts");
 
+static const Settings::Key USE_LEGACY_ENHARMONIC_SHORTCUTS(module_name, "score/useLegacyEnharmonicShortcuts");
 static const Settings::Key DEFAULT_NOTE_INPUT_METHOD(module_name, "score/defaultInputMethod");
 
 static const Settings::Key ADD_ACCIDENTAL_ARTICULATIONS_DOTS_TO_NEXT_NOTE_ENTERED(module_name,
@@ -233,6 +234,11 @@ void NotationConfiguration::init()
     settings()->setDefaultValue(USER_MUSIC_FONTS_PATH, Val(io::path_t {}));
     settings()->valueChanged(USER_MUSIC_FONTS_PATH).onReceive(this, [this](const Val& val) {
         m_userMusicFontsPathChanged.send(val.toString());
+    });
+
+    settings()->setDefaultValue(USE_LEGACY_ENHARMONIC_SHORTCUTS, Val(false));
+    settings()->valueChanged(USE_LEGACY_ENHARMONIC_SHORTCUTS).onReceive(this, [this](const Val&) {
+        m_useLegacyEnharmonicShortcutsChanged.notify();
     });
 
     settings()->setDefaultValue(DEFAULT_NOTE_INPUT_METHOD, Val(BY_NOTE_NAME_INPUT_METHOD));
@@ -769,6 +775,21 @@ void NotationConfiguration::setUserMusicFontsPath(const muse::io::path_t& path)
 muse::async::Channel<muse::io::path_t> NotationConfiguration::userMusicFontsPathChanged() const
 {
     return m_userMusicFontsPathChanged;
+}
+
+bool NotationConfiguration::useLegacyEnharmonicShortcuts() const
+{
+    return settings()->value(USE_LEGACY_ENHARMONIC_SHORTCUTS).toBool();
+}
+
+void NotationConfiguration::setUseLegacyEnharmonicShortcuts(bool enabled)
+{
+    settings()->setSharedValue(USE_LEGACY_ENHARMONIC_SHORTCUTS, Val(enabled));
+}
+
+async::Notification NotationConfiguration::useLegacyEnharmonicShortcutsChanged() const
+{
+    return m_useLegacyEnharmonicShortcutsChanged;
 }
 
 NoteInputMethod NotationConfiguration::defaultNoteInputMethod() const

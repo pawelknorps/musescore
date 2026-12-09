@@ -224,7 +224,7 @@ public:
     MOCK_METHOD(void, fillSelectionWithSlashes, (), (override));
     MOCK_METHOD(void, replaceSelectedNotesWithSlashes, (), (override));
 
-    MOCK_METHOD(void, changeEnharmonicSpelling, (bool), (override));
+    MOCK_METHOD(void, changeEnharmonicSpelling, (bool, bool), (override));
     MOCK_METHOD(void, spellPitches, (), (override));
     MOCK_METHOD(void, spellPitchesWithSharps, (), (override));
     MOCK_METHOD(void, spellPitchesWithFlats, (), (override));

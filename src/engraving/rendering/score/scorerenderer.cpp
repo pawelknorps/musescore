@@ -25,6 +25,8 @@
 #include "dom/beam.h"
 #include "dom/textlinebase.h"
 #include "dom/harmony.h"
+#include "dom/measure.h"
+#include "dom/score.h"
 #include "dom/chord.h"
 
 #include "tdraw.h"
@@ -48,7 +50,16 @@ using namespace mu::engraving::rendering::score;
 
 void ScoreRenderer::layoutScore(Score* score, const Fraction& st, const Fraction& et) const
 {
-    ScoreLayout::layoutRange(score, st, et);
+    Fraction end = et;
+    if (et >= Fraction(0, 1) && et != Fraction::max()) {
+        const Measure* measure = score->tick2measure(et);
+        const int lookahead = score->style().courtesyAccidentalLookback();
+        for (int i = 0; i < lookahead && measure && measure->nextMeasure(); ++i) {
+            measure = measure->nextMeasure();
+            end = measure->tick();
+        }
+    }
+    ScoreLayout::layoutRange(score, st, end);
 }
 
 void ScoreRenderer::layoutHeadersFooters(Score* score) const

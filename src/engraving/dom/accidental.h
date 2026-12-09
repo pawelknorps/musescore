@@ -248,6 +248,8 @@ public:
 
     void setRole(AccidentalRole r) { m_role = r; }
     AccidentalRole role() const { return m_role; }
+    bool isAutomaticCourtesy() const { return m_automaticCourtesy; }
+    void setAutomaticCourtesy(bool value) { m_automaticCourtesy = value; }
 
     AccidentalBracket bracket() const { return m_bracket; }
     void setBracket(AccidentalBracket val) { m_bracket = val; }
@@ -320,6 +322,7 @@ private:
     AccidentalBracket m_bracket = AccidentalBracket::NONE;
     AccidentalRole m_role = AccidentalRole::AUTO;
     bool m_isSmall = false;
+    bool m_automaticCourtesy = false;
     int m_stackingOrderOffset = 0;
 };
 

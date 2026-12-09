@@ -21,6 +21,7 @@
  */
 
 #include <map>
+#include <numeric>
 #include <set>
 
 #include "../dom/accidental.h"
@@ -69,6 +70,7 @@
 #include "../dom/ornament.h"
 #include "../dom/ottava.h"
 #include "../dom/part.h"
+#include "../dom/pitchspelling.h"
 #include "../dom/partialtie.h"
 #include "../dom/playcounttext.h"
 #include "../dom/range.h"
@@ -162,7 +164,7 @@ Note* Score::getSelectedNote()
 
 ChordRest* Score::getSelectedChordRest() const
 {
-    ChordRest* cr = chordOrRest(selection().element());
+    ChordRest* cr = chordOrRest(selection().anchorElement());
     if (!cr) {
         MScore::setError(MsError::NO_NOTE_REST_SELECTED);
     }
@@ -224,7 +226,7 @@ std::set<ChordRest*> Score::getSelectedChordRests() const
 
 Fraction Score::pos()
 {
-    EngravingItem* el = selection().element();
+    EngravingItem* el = selection().anchorElement();
     if (selection().activeCR()) {
         el = selection().activeCR();
     }
@@ -615,6 +617,8 @@ Note* Score::addNote(Chord* chord, const NoteVal& noteVal, bool forceAccidental,
         is.setTrack(note->track());
         is.setLastSegment(is.segment());
         is.setSegment(note->chord()->segment());
+    } else if (is.noteEntryMode()) {
+        selectChordNotes(note);
     } else {
         select(note, SelectType::SINGLE, 0);
     }
@@ -1758,14 +1762,66 @@ NoteVal Score::noteVal(int pitch, staff_idx_t staffIdx, bool allowTransposition)
     return nval;
 }
 
-//---------------------------------------------------------
-//  addMidiPitch
-//---------------------------------------------------------
-
-Note* Score::addMidiPitch(int pitch, bool addFlag, bool allowTransposition)
+static void respellMidiNote(Score* score, Note* enteredNote, bool addToChord)
 {
-    NoteVal nval = noteVal(pitch, m_is.staffIdx(), allowTransposition);
-    return addPitch(nval, addFlag);
+    Chord* chord = enteredNote->chord();
+    const auto& notes = chord->notes();
+    const Staff* staff = chord->staff();
+    const Fraction tick = chord->tick();
+    if (!staff || !staff->isPitchedStaff(tick)) {
+        return;
+    }
+
+    const KeySigEvent keySignature = staff->keySigEvent(tick);
+    if (keySignature.custom() || keySignature.isAtonal() || keySignature.concertKey() == Key::INVALID) {
+        return;
+    }
+
+    const bool hasManualSpelling = std::any_of(notes.begin(), notes.end(), [](const Note* note) {
+        return note->tieBack() || note->tieFor() || note->centOffset() != 0.0
+               || (note->accidental() && note->accidental()->role() == AccidentalRole::USER)
+               || !tpcIsValid(note->tpc1()) || !tpcIsValid(note->tpc2());
+    });
+    if (hasManualSpelling) {
+        return;
+    }
+
+    if (notes.size() == 1) {
+        spellMidiMelody(enteredNote);
+        return;
+    }
+
+    if (std::all_of(notes.begin(), notes.end(), [enteredNote](const Note* note) {
+        return note->pitch() % 12 == enteredNote->pitch() % 12;
+    })) {
+        // The chord's first note already received its melodic spelling when entered.
+        const Note* firstNote = notes.front() == enteredNote ? notes[1] : notes.front();
+        const int concertTpc = clampEnharmonic(firstNote->tpc1(), /*useDoubleSharpsFlats=*/false);
+        const int writtenTpc = clampEnharmonic(firstNote->tpc2(), /*useDoubleSharpsFlats=*/false);
+        if (enteredNote->tpc1() != concertTpc || enteredNote->tpc2() != writtenTpc) {
+            score->undoChangePitch(enteredNote, enteredNote->pitch(), concertTpc, writtenTpc);
+        }
+        return;
+    }
+
+    if (!addToChord) {
+        return;
+    }
+
+    spellMidiChord(chord);
+}
+
+Note* Score::addMidiPitch(int pitch, bool addFlag, bool allowTransposition, bool contextualSpelling)
+{
+    const InputState& input = inputState();
+    const bool shouldRespell = contextualSpelling && !input.drumset() && input.accidentalType() == AccidentalType::NONE
+                               && input.usingNoteEntryMethod(NoteEntryMethod::BY_NOTE_NAME);
+    NoteVal nval = noteVal(pitch, input.staffIdx(), allowTransposition);
+    Note* note = addPitch(nval, addFlag);
+    if (note && shouldRespell && note->chord()) {
+        respellMidiNote(this, note, addFlag);
+    }
+    return note;
 }
 
 //---------------------------------------------------------
@@ -2051,8 +2107,113 @@ static Tie* createAndAddTie(Note* startNote, Note* endNote)
     return tie;
 }
 
+static void tieIntoRest(Score* score, Rest* rest)
+{
+    const track_idx_t track = rest->track();
+    Measure* measure = rest->measure();
+    if (rest->isGap() || rest->generated() || measure->isMeasureRepeatGroup(rest->staffIdx())) {
+        return;
+    }
+
+    const Fraction tick = rest->tick();
+    const Segment* previousSegment = rest->segment()->prev1WithElemsOnTrack(track, SegmentType::ChordRest);
+    const EngravingItem* previous = previousSegment ? previousSegment->element(track) : nullptr;
+    if (!previous || !previous->isChord() || toChord(previous)->endTick() != tick
+        || !segmentsAreAdjacent(previousSegment, rest->segment())) {
+        return;
+    }
+
+    const Chord* source = toChord(previous);
+    const auto& sourceNotes = source->notes();
+    // Keep ties that already leave this chord, including ties to another voice or to a repeat.
+    if (sourceNotes.empty() || std::any_of(sourceNotes.begin(), sourceNotes.end(), [](const Note* note) { return note->tieFor(); })) {
+        return;
+    }
+
+    const TDuration restDuration = rest->durationType();
+    if (!restDuration.isValid()) {
+        return;
+    }
+    // A measure rest can represent a value that takes several tied chords to write.
+    const auto durations = restDuration.isMeasure() ? toDurationList(rest->ticks(), /*useDots*/ true)
+                                                    : std::vector<TDuration> { restDuration };
+    const Fraction totalDuration = std::accumulate(durations.begin(), durations.end(), Fraction(0, 1),
+                                                   [](Fraction total, const TDuration& d) { return total + d.fraction(); });
+    if (totalDuration.isZero() || totalDuration != rest->ticks()) {
+        return;
+    }
+
+    score->startCmd(TranslatableString("undoableAction", "Add tie"));
+    const auto lyrics = rest->lyrics();
+    Tuplet* tuplet = rest->tuplet();
+    score->undoRemoveElement(rest);
+
+    std::vector<Note*> previousNotes = sourceNotes;
+    Chord* chord = nullptr;
+    Fraction nextTick = tick;
+    for (const TDuration& duration : durations) {
+        chord = Factory::createChord(score->dummy()->segment());
+        chord->setTrack(track);
+        chord->setDurationType(duration);
+        chord->setTicks(duration.fraction());
+        chord->setTuplet(tuplet);
+        chord->setStaffMove(source->staffMove());
+        chord->setStemDirection(source->stemDirection());
+
+        std::vector<Note*> notes;
+        notes.reserve(sourceNotes.size());
+        for (const Note* sourceNote : sourceNotes) {
+            Note* note = Factory::createNote(chord);
+            note->setTrack(track);
+            note->setNval(sourceNote->noteVal(), nextTick);
+            note->setCentOffset(sourceNote->centOffset());
+            note->setTuning(sourceNote->tuning());
+            chord->add(note);
+            notes.push_back(note);
+        }
+        score->undoAddCR(chord, measure, nextTick);
+        for (size_t i = 0; i < notes.size(); ++i) {
+            createAndAddTie(previousNotes[i], notes[i]);
+        }
+        if (nextTick == tick) {
+            for (Lyrics* lyric : lyrics) {
+                score->undoChangeParent(lyric, chord, chord->staffIdx());
+            }
+        }
+        previousNotes = std::move(notes);
+        nextTick = chord->endTick();
+    }
+
+    InputState& input = score->inputState();
+    if (Slur* slur = input.slur(); slur && slur->startElement() && slur->track2() == track && slur->tick() <= tick) {
+        if (slur->endElement() == slur->startElement() && !slur->spannerSegments().empty()) {
+            slur->frontSegment()->reset();
+        }
+        slur->undoChangeProperty(Pid::SPANNER_TICKS, chord->tick() - slur->tick());
+        score->undoChangeSpannerElements(slur, slur->startElement(), chord);
+    }
+
+    score->selectChordNotes(chord->upNote());
+    score->setPlayNote(true);
+    score->setPlayChord(true);
+    input.moveToNextInputPos();
+    score->endCmd();
+}
+
 void Score::cmdAddTie(bool addToChord)
 {
+    const auto method = m_is.noteEntryMethod();
+    if (noteEntryMode() && !addToChord
+        && (method == NoteEntryMethod::BY_NOTE_NAME || method == NoteEntryMethod::BY_DURATION || method == NoteEntryMethod::RHYTHM)) {
+        ChordRest* cr = m_is.cr();
+        // After note entry, the cursor can already be on a rest while the note is still selected.
+        // Keep the forward tie in that case, using the duration chosen for entry.
+        if (cr && cr->isRest() && selection().element() == cr) {
+            tieIntoRest(this, toRest(cr));
+            return;
+        }
+    }
+
     std::vector<Note*> noteList = cmdTieNoteList(selection(), noteEntryMode());
     if (noteList.empty()) {
         LOGD("no notes selected");
@@ -3016,7 +3177,13 @@ void Score::deleteItem(EngravingItem* el)
 
     case ElementType::ACCIDENTAL:
         if (el->explicitParent()->isNote()) {
-            changeAccidental(toNote(el->explicitParent()), AccidentalType::NONE);
+            Note* note = toNote(el->explicitParent());
+            Accidental* accidental = toAccidental(el);
+            if (accidental->role() == AccidentalRole::AUTO && accidental->isAutomaticCourtesy()) {
+                note->undoChangeProperty(Pid::HIDE_COURTESY_ACCIDENTAL, true);
+            } else {
+                changeAccidental(note, AccidentalType::NONE);
+            }
         } else {
             undoRemoveElement(el);
         }
@@ -4022,12 +4189,9 @@ void Score::cmdDeleteSelection()
         // so we don't try to delete them twice if they are also in selection
         std::set<Spanner*> deletedSpanners;
 
-        auto selectCRAtTickAndTrack = [this, &crsSelectedAfterDeletion](Fraction tick, track_idx_t track) {
-            ChordRest* cr = findCR(tick, track);
-            if (cr) {
-                crsSelectedAfterDeletion.push_back(cr);
-            }
-        };
+        // Resolve these positions after deleting all selected notes. A chord that survives
+        // the first deletion can be replaced by a rest when its last note is deleted.
+        std::vector<std::pair<Fraction, track_idx_t>> positionsToSelect;
 
         for (EngravingItem* e : el) {
             // these are the linked elements we are about to delete
@@ -4082,14 +4246,14 @@ void Score::cmdDeleteSelection()
             if (e->isKeySig()) {
                 if (e->tick() == Fraction(0, 1) || toKeySig(e)->forInstrumentChange()) {
                     MScore::setError(MsError::CANNOT_REMOVE_KEY_SIG);
-                    selectCRAtTickAndTrack(tick, track);
+                    positionsToSelect.emplace_back(tick, track);
                     continue;
                 }
             }
 
             // Don't allow deleting the trill cue note
             if (e->isNote() && toNote(e)->isTrillCueNote()) {
-                selectCRAtTickAndTrack(tick, track);
+                positionsToSelect.emplace_back(tick, track);
                 continue;
             }
 
@@ -4139,12 +4303,18 @@ void Score::cmdDeleteSelection()
             }
 
             if (!elSelectedAfterDeletion) {
-                selectCRAtTickAndTrack(tick, track);
+                positionsToSelect.emplace_back(tick, track);
             }
 
             // add these linked elements to list of already-deleted elements
             for (EngravingObject* se : links) {
                 deletedElements.insert(se);
+            }
+        }
+
+        for (const auto& [tick, track] : positionsToSelect) {
+            if (ChordRest* cr = findCR(tick, track)) {
+                crsSelectedAfterDeletion.push_back(cr);
             }
         }
     }

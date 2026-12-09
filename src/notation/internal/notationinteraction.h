@@ -273,7 +273,7 @@ public:
 
     void fillSelectionWithSlashes() override;
     void replaceSelectedNotesWithSlashes() override;
-    void changeEnharmonicSpelling(bool) override;
+    void changeEnharmonicSpelling(bool both, bool currentOnlyInTransposedPitch) override;
     void spellPitches() override;
     void spellPitchesWithSharps() override;
     void spellPitchesWithFlats() override;

@@ -2331,8 +2331,9 @@ void TWrite::write(const Note* item, XmlWriter& xml, WriteContext& ctx)
     xml.startElement(item);
     writeItemProperties(item, xml, ctx);
 
-    if (item->accidental()) {
-        write(item->accidental(), xml, ctx);
+    const Accidental* accidental = item->accidental();
+    if (accidental && !(accidental->role() == AccidentalRole::AUTO && accidental->isAutomaticCourtesy())) {
+        write(accidental, xml, ctx);
     }
     writeItems(item->el(), xml, ctx);
     bool write_dots = false;
@@ -2400,6 +2401,7 @@ void TWrite::write(const Note* item, XmlWriter& xml, WriteContext& ctx)
     }
 
     writeProperty(item, xml, Pid::HIDE_GENERATED_PARENTHESES);
+    writeProperty(item, xml, Pid::HIDE_COURTESY_ACCIDENTAL);
 
     xml.endElement();
 }

@@ -111,6 +111,22 @@ FocusableItem {
             ]
         }
 
+        DropdownPropertyView {
+            id: courtesyAccidentalSection
+
+            titleText: qsTrc("inspector", "Courtesy accidental")
+            propertyItem: root.headModel ? root.headModel.hideCourtesyAccidental : null
+
+            navigationName: "CourtesyAccidental"
+            navigationPanel: root.navigationPanel
+            navigationRowStart: durationDotPosition.navigationRowEnd + 1
+
+            model: [
+                { text: qsTrc("inspector", "Automatic", "courtesy accidental"), value: false },
+                { text: qsTrc("inspector", "Hide", "courtesy accidental"), value: true }
+            ]
+        }
+
         ExpandableBlank {
             id: showItem
             visible: root.headModel ? !root.headModel.isTrillCueNote : true
@@ -122,7 +138,7 @@ FocusableItem {
             width: parent.width
 
             navigation.panel: root.navigationPanel
-            navigation.row: durationDotPosition.navigationRowEnd + 1
+            navigation.row: courtesyAccidentalSection.navigationRowEnd + 1
 
             contentItemComponent: Column {
                 height: implicitHeight

@@ -22,8 +22,11 @@
 
 #include <gtest/gtest.h>
 
+#include <memory>
+
 #include "engraving/dom/masterscore.h"
 #include "engraving/dom/measure.h"
+#include "engraving/dom/note.h"
 #include "engraving/editing/undo.h"
 
 #include "utils/scorerw.h"
@@ -221,4 +224,34 @@ TEST_F(Engraving_ToolsTests, changeEnharmonicBoth)
 TEST_F(Engraving_ToolsTests, changeEnharmonicCurrent)
 {
     changeEnharmonic(false);
+}
+
+TEST_F(Engraving_ToolsTests, changeEnharmonicFollowingPitchMode)
+{
+    for (bool concertPitch : { false, true }) {
+        SCOPED_TRACE(concertPitch);
+        std::unique_ptr<MasterScore> score(ScoreRW::readScore(TOOLS_DATA_DIR + u"change-enharmonic.mscx"));
+        ASSERT_TRUE(score);
+        score->style().set(Sid::concertPitch, concertPitch);
+        score->doLayout();
+
+        score->cmdSelectAll();
+        const auto notes = score->selection().uniqueNotes();
+        ASSERT_FALSE(notes.empty());
+        Note* note = notes.front();
+        score->select(note, SelectType::SINGLE);
+        const int concertSpelling = note->tpc1();
+        const int writtenSpelling = note->tpc2();
+
+        score->startCmd(TranslatableString::untranslatable("Engraving tools tests"));
+        score->cycleEnharmonicSpelling(true, true);
+        score->endCmd();
+
+        EXPECT_NE(note->tpc2(), writtenSpelling);
+        if (concertPitch) {
+            EXPECT_NE(note->tpc1(), concertSpelling);
+        } else {
+            EXPECT_EQ(note->tpc1(), concertSpelling);
+        }
+    }
 }

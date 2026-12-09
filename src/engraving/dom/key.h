@@ -24,6 +24,7 @@
 
 #include <vector>
 #include <array>
+#include <optional>
 
 #include "../types/types.h"
 
@@ -120,11 +121,15 @@ public:
     bool tieContext(int line) const;
     void setAccidentalVal(int line, AccidentalVal val, bool tieContext = false);
     void setForceRestateAccidental(int line, bool forceRestate);
+    void rememberCourtesyAccidental(int line, AccidentalVal val);
+    void clearCourtesyAccidentals() { m_courtesyAccidentals.fill(std::nullopt); }
+    bool takeCourtesyAccidental(int line, AccidentalVal val);
 
 private:
 
     uint8_t m_state[MAX_ACC_STATE] = {};      // (0 -- 4) | TIE_CONTEXT
     std::array<bool, MAX_ACC_STATE> m_forceRestateAccidental;
+    std::array<std::optional<AccidentalVal>, MAX_ACC_STATE> m_courtesyAccidentals {};
 };
 
 struct Interval;

@@ -93,6 +93,7 @@ void NoteheadSettingsModel::createProperties()
     m_headGroup = buildPropertyItem(mu::engraving::Pid::HEAD_GROUP);
     m_headType = buildPropertyItem(mu::engraving::Pid::HEAD_TYPE);
     m_headSystem = buildPropertyItem(mu::engraving::Pid::HEAD_SCHEME);
+    m_hideCourtesyAccidental = buildPropertyItem(Pid::HIDE_COURTESY_ACCIDENTAL);
     m_dotPosition = buildPropertyItem(mu::engraving::Pid::DOT_POSITION);
     m_offset = buildPointFPropertyItem(mu::engraving::Pid::OFFSET);
 }
@@ -112,6 +113,7 @@ void NoteheadSettingsModel::loadProperties()
         Pid::HEAD_GROUP,
         Pid::HEAD_TYPE,
         Pid::HEAD_SCHEME,
+        Pid::HIDE_COURTESY_ACCIDENTAL,
         Pid::DOT_POSITION,
         Pid::OFFSET,
     };
@@ -130,6 +132,7 @@ void NoteheadSettingsModel::resetProperties()
     m_headGroup->resetToDefault();
     m_headType->resetToDefault();
     m_headSystem->resetToDefault();
+    m_hideCourtesyAccidental->resetToDefault();
     m_dotPosition->resetToDefault();
     m_offset->resetToDefault();
 }
@@ -169,6 +172,10 @@ void NoteheadSettingsModel::loadProperties(const mu::engraving::PropertyIdSet& p
 
     if (muse::contains(propertyIdSet, Pid::HEAD_SCHEME)) {
         loadPropertyItem(m_headSystem);
+    }
+
+    if (muse::contains(propertyIdSet, Pid::HIDE_COURTESY_ACCIDENTAL)) {
+        loadPropertyItem(m_hideCourtesyAccidental);
     }
 
     if (muse::contains(propertyIdSet, Pid::DOT_POSITION)) {
@@ -213,6 +220,11 @@ PropertyItem* NoteheadSettingsModel::headType() const
 PropertyItem* NoteheadSettingsModel::headSystem() const
 {
     return m_headSystem;
+}
+
+PropertyItem* NoteheadSettingsModel::hideCourtesyAccidental() const
+{
+    return m_hideCourtesyAccidental;
 }
 
 PropertyItem* NoteheadSettingsModel::dotPosition() const

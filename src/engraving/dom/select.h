@@ -22,6 +22,8 @@
 
 #pragma once
 
+#include <unordered_map>
+
 #include "durationtype.h"
 #include "mscore.h"
 #include "pitchspelling.h"
@@ -124,8 +126,18 @@ public:
     void deselectAll();
     void remove(EngravingItem*);
     void removeLostWith(const EngravingItem* destroyed);
+    struct EnharmonicCycle {
+        int origin = -100;
+        int last = -100;
+        bool both = false;
+    };
+    EnharmonicCycle& enharmonicCycle(const Note* note) { return m_enharmonicCycles[note]; }
+
     void clear();
     EngravingItem* element() const;
+    //! The focused note when a single note or all notes of one chord are selected.
+    Note* chordAnchorNote() const;
+    EngravingItem* anchorElement() const;
     ChordRest* cr() const;
     ChordRest* firstChordRest(track_idx_t track = muse::nidx) const;
     ChordRest* lastChordRest(track_idx_t track = muse::nidx) const;
@@ -167,7 +179,8 @@ public:
     bool rangeContainsMultiNoteChords() const;
 
 private:
-    muse::ByteArray staffMimeData() const;
+    muse::ByteArray staffMimeData(const SelectionFilter& filter, staff_idx_t firstStaff, staff_idx_t endStaff,
+                                  const Fraction& firstTick, const Fraction& endTick, Segment* seg1, Segment* seg2) const;
     muse::ByteArray symbolListMimeData() const;
     SelectionFilter selectionFilter() const;
     bool canSelect(const EngravingItem* e) const { return selectionFilter().canSelect(e); }
@@ -184,6 +197,7 @@ private:
 
     Score* m_score = nullptr;
     SelState m_state = SelState::NONE;
+    std::unordered_map<const Note*, EnharmonicCycle> m_enharmonicCycles;
     std::vector<EngravingItem*> m_el;            // valid in mode SelState::LIST
 
     staff_idx_t m_staffStart = 0;            // valid if selState is SelState::RANGE

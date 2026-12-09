@@ -127,6 +127,10 @@ public:
     MOCK_METHOD(void, setPartStyleFilePath, (const muse::io::path_t&), (override));
     MOCK_METHOD(muse::async::Channel<muse::io::path_t>, partStyleFilePathChanged, (), (const, override));
 
+    MOCK_METHOD(bool, useLegacyEnharmonicShortcuts, (), (const, override));
+    MOCK_METHOD(void, setUseLegacyEnharmonicShortcuts, (bool), (override));
+    MOCK_METHOD(muse::async::Notification, useLegacyEnharmonicShortcutsChanged, (), (const, override));
+
     MOCK_METHOD(NoteInputMethod, defaultNoteInputMethod, (), (const, override));
     MOCK_METHOD(void, setDefaultNoteInputMethod, (NoteInputMethod), (override));
     MOCK_METHOD(muse::async::Notification, defaultNoteInputMethodChanged, (), (const, override));

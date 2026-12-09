@@ -839,7 +839,8 @@ void NotationInteraction::moveChordNoteSelection(MoveDirection d)
         return;
     }
 
-    EngravingItem* current = selection()->element();
+    const Selection& selection = score()->selection();
+    EngravingItem* current = selection.anchorElement();
     if (!current || !(current->isNote() || current->isRest())) {
         return;
     }
@@ -851,7 +852,7 @@ void NotationInteraction::moveChordNoteSelection(MoveDirection d)
         chordElem = score()->downAlt(current);
     }
 
-    if (chordElem == current) {
+    if (chordElem == current && selection.isSingle()) {
         return;
     }
 
@@ -890,15 +891,16 @@ void NotationInteraction::selectTopOrBottomOfChord(MoveDirection d)
         return;
     }
 
-    EngravingItem* current = selection()->element();
-    if (!current || !current->isNote()) {
+    const Selection& selection = score()->selection();
+    Note* current = selection.chordAnchorNote();
+    if (!current) {
         return;
     }
 
     EngravingItem* target = d == MoveDirection::Up
-                            ? score()->upAltCtrl(toNote(current)) : score()->downAltCtrl(toNote(current));
+                            ? score()->upAltCtrl(current) : score()->downAltCtrl(current);
 
-    if (target == current) {
+    if (target == current && selection.isSingle()) {
         return;
     }
 
@@ -5239,16 +5241,13 @@ void NotationInteraction::copySelection()
 void NotationInteraction::repeatSelection()
 {
     const Selection& selection = score()->selection();
-    if (score()->noteEntryMode() && selection.isSingle()) {
-        // Single selections require special handling in note entry mode...
-        EngravingItem* el = selection.element();
-        if (!el || score()->inputState().endOfScore()) {
+    Note* anchor = selection.chordAnchorNote();
+    if (score()->noteEntryMode() && (selection.isSingle() || anchor)) {
+        if (score()->inputState().endOfScore()) {
             return;
         }
-        Chord* c = nullptr;
-        if (el->isNote()) {
-            c = toNote(el)->chord();
-        } else if (el->isRest()) {
+        Chord* c = anchor ? anchor->chord() : nullptr;
+        if (EngravingItem* el = selection.element(); el && el->isRest()) {
             Segment* prevSegment = toRest(el)->segment()->prev1WithElemsOnTrack(el->track());
 
             // Looking for the previous Chord
@@ -6486,10 +6485,10 @@ void NotationInteraction::replaceSelectedNotesWithSlashes()
     apply();
 }
 
-void NotationInteraction::changeEnharmonicSpelling(bool both)
+void NotationInteraction::changeEnharmonicSpelling(bool both, bool currentOnlyInTransposedPitch)
 {
     startEdit(TranslatableString("undoableAction", "Change enharmonic spelling"));
-    score()->changeEnharmonicSpelling(both);
+    score()->cycleEnharmonicSpelling(both, currentOnlyInTransposedPitch);
     apply();
 }
 

@@ -59,6 +59,11 @@ public:
     double   styleD(Sid idx) const { assert(MStyle::valueType(idx) == P_TYPE::REAL); return value(idx).toReal(); }
     int      styleI(Sid idx) const { /* can be int or enum, so no assert */ return value(idx).toInt(); }
 
+    int courtesyAccidentalLookback() const
+    {
+        return styleB(Sid::courtesyAccidentalsEnabled) ? styleI(Sid::courtesyAccidentalMeasures) : 0;
+    }
+
     const PropertyValue& value(Sid idx) const;
     Millimetre valueMM(Sid idx) const;
 

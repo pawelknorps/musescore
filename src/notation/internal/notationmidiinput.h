@@ -104,6 +104,7 @@ private:
 
     bool isNoteInputMode() const;
 
+    bool m_extendingExistingChord = false;
     IGetScore* m_getScore = nullptr;
     INotationInteractionPtr m_notationInteraction;
     INotationUndoStackPtr m_undoStack;
