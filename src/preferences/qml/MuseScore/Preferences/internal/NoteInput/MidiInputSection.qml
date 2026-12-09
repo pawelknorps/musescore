@@ -36,11 +36,13 @@ BaseSection {
     property alias startNoteInputWhenPressingKey: startNoteInputWhenPressingKeyBox.checked
     property bool advanceToNextNote: false
     property int delayBetweenNotes: 0
+    property bool exportPerformanceMidi: true
 
     signal midiInputEnabledChangeRequested(bool enabled)
     signal startNoteInputWhenPressingKeyChangeRequested(bool start)
     signal advanceToNextNoteChangeRequested(bool advance)
     signal delayBetweenNotesChangeRequested(int delay)
+    signal exportPerformanceMidiChangeRequested(bool exportMidi)
 
     ToggleButton {
         id: enableMidiInputToggle
@@ -122,6 +124,24 @@ BaseSection {
 
                 onValueEdited: function(newValue) {
                     root.delayBetweenNotesChangeRequested(newValue)
+                }
+            }
+
+            CheckBox {
+                id: exportPerformanceMidiBox
+                width: (parent && parent.width > 0) ? parent.width : 650
+
+                enabled: root.midiInputEnabled
+                text: qsTrc("preferences", "Save the raw, unquantized performance as a MIDI file next to the score")
+
+                checked: root.exportPerformanceMidi
+
+                navigation.name: "ExportPerformanceMidiBox"
+                navigation.panel: root.navigation
+                navigation.row: 4
+
+                onClicked: {
+                    root.exportPerformanceMidiChangeRequested(!checked)
                 }
             }
         }

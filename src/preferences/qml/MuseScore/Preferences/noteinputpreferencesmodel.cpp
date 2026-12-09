@@ -91,6 +91,10 @@ void NoteInputPreferencesModel::load()
         emit delayBetweenNotesInRealTimeModeMillisecondsChanged(value);
     });
 
+    notationConfiguration()->exportPerformanceMidiChanged().onReceive(this, [this](bool value) {
+        emit exportPerformanceMidiChanged(value);
+    });
+
     notationConfiguration()->notePlayDurationMillisecondsChanged().onReceive(this, [this](int value) {
         emit notePlayDurationMillisecondsChanged(value);
     });
@@ -174,6 +178,11 @@ bool NoteInputPreferencesModel::advanceToNextNoteOnKeyRelease() const
 int NoteInputPreferencesModel::delayBetweenNotesInRealTimeModeMilliseconds() const
 {
     return notationConfiguration()->delayBetweenNotesInRealTimeModeMilliseconds();
+}
+
+bool NoteInputPreferencesModel::exportPerformanceMidi() const
+{
+    return notationConfiguration()->exportPerformanceMidi();
 }
 
 bool NoteInputPreferencesModel::playNotesWhenEditing() const
@@ -299,6 +308,15 @@ void NoteInputPreferencesModel::setDelayBetweenNotesInRealTimeModeMilliseconds(i
     }
 
     notationConfiguration()->setDelayBetweenNotesInRealTimeModeMilliseconds(delay);
+}
+
+void NoteInputPreferencesModel::setExportPerformanceMidi(bool value)
+{
+    if (value == exportPerformanceMidi()) {
+        return;
+    }
+
+    notationConfiguration()->setExportPerformanceMidi(value);
 }
 
 void NoteInputPreferencesModel::setPlayNotesWhenEditing(bool value)

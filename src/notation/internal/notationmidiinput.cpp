@@ -27,6 +27,9 @@
 
 #include <QGuiApplication>
 
+#include <thread>
+#include <vector>
+
 #include "engraving/dom/masterscore.h"
 #include "engraving/dom/segment.h"
 #include "engraving/dom/tie.h"
@@ -35,6 +38,10 @@
 #include "engraving/dom/factory.h"
 #include "engraving/dom/staff.h"
 #include "engraving/dom/part.h"
+#include "engraving/dom/instrument.h"
+#include "engraving/editing/midiperformancewriter.h"
+
+#include "io/file.h"
 
 #include "notationtypes.h"
 
@@ -922,6 +929,116 @@ void NotationMidiInput::cancelQuantization()
     }
 }
 
+namespace {
+
+std::string performanceTrackName(Score* sc, staff_idx_t staffIdx, int tick)
+{
+    Staff* staff = (staffIdx < sc->nstaves()) ? sc->staff(staffIdx) : nullptr;
+    Part* part = staff ? staff->part() : nullptr;
+    Instrument* instrument = part ? part->instrument(Fraction::fromTicks(tick)) : nullptr;
+    muse::String name = instrument ? instrument->trackName() : (part ? part->partName() : muse::String());
+    return name.toStdString();
+}
+
+// Writes the raw (unquantized) captured performance beside the score.
+// Called from applyQuantizationResult, i.e. the moment the take is committed.
+void exportCaptureTimePerformanceMidi(Score* sc, const std::vector<RecordedNote>& notes,
+                                      staff_idx_t recordingStaffIdx, bool splitStaff, int splitPitch,
+                                      int recordingStartTick)
+{
+    if (!sc || notes.empty() || !sc->masterScore()) {
+        return;
+    }
+
+    const IFileInfoProviderPtr fileInfo = sc->masterScore()->fileInfo();
+    if (!fileInfo || !fileInfo->saved() || fileInfo->path().empty()) {
+        return;
+    }
+
+    const muse::io::path_t path = fileInfo->absoluteDirPath()
+                                  + "/" + fileInfo->fileName(false) + "_LivePerformance.mid";
+
+    std::vector<PerformanceTrack> tracks;
+
+    auto addTrack = [&](const std::string& name, const std::vector<RecordedNote>& source) {
+        PerformanceTrack track;
+        track.name = name.empty() ? std::string("Track") : name;
+        track.notes.reserve(source.size());
+        for (const RecordedNote& recorded : source) {
+            PerformanceNote note;
+            note.pitch = recorded.pitch;
+            note.velocity = recorded.velocity;
+            // Normalize the capture start to tick 0 so the file is a standalone take.
+            note.startTick = std::max(0, recorded.startTick - recordingStartTick);
+            note.durationTicks = recorded.durationTicks;
+            track.notes.push_back(note);
+        }
+        tracks.push_back(std::move(track));
+    };
+
+    if (splitStaff && splitPitch >= 0) {
+        std::vector<RecordedNote> upperNotes;
+        std::vector<RecordedNote> lowerNotes;
+        for (const RecordedNote& note : notes) {
+            (note.pitch >= splitPitch ? upperNotes : lowerNotes).push_back(note);
+        }
+        if (!upperNotes.empty()) {
+            addTrack(performanceTrackName(sc, recordingStaffIdx, recordingStartTick) + " Upper", upperNotes);
+        }
+        if (!lowerNotes.empty()) {
+            addTrack(performanceTrackName(sc, recordingStaffIdx + 1, recordingStartTick) + " Lower", lowerNotes);
+        }
+    } else {
+        addTrack(performanceTrackName(sc, recordingStaffIdx, recordingStartTick), notes);
+    }
+
+    if (tracks.empty()) {
+        return;
+    }
+
+    double quartersPerSecond = sc->tempo(Fraction::fromTicks(recordingStartTick)).val;
+    if (quartersPerSecond <= 0.0) {
+        quartersPerSecond = 2.0;
+    }
+
+    std::vector<PerformanceTempo> tempos { { 0, quartersPerSecond * 60.0 } };
+
+    int maxEndTick = recordingStartTick;
+    for (const RecordedNote& note : notes) {
+        maxEndTick = std::max(maxEndTick, note.startTick + note.durationTicks);
+    }
+    const double durationSecs = static_cast<double>(maxEndTick - recordingStartTick)
+                               / Constants::DIVISION / quartersPerSecond;
+
+    const size_t eventCount = MidiPerformanceWriter::noteCount(tracks);
+
+    if (eventCount > 10000) {
+        // Build the bytes on the UI thread, do the file I/O on a worker.
+        std::vector<uint8_t> bytes = MidiPerformanceWriter::buildSmf(tracks, tempos);
+        std::thread([bytes = std::move(bytes), path, eventCount, durationSecs]() {
+            const muse::ByteArray data(bytes.data(), bytes.size());
+            const muse::Ret ret = muse::io::File::writeFile(path, data);
+            if (ret) {
+                LOGI() << "Live performance MIDI written: " << path.toStdString()
+                       << ", events: " << eventCount
+                       << ", duration: " << durationSecs << " s";
+            } else {
+                LOGE() << "Failed to write live performance MIDI: " << path.toStdString()
+                       << ", err: " << ret.toString();
+            }
+        }).detach();
+        return;
+    }
+
+    if (MidiPerformanceWriter::writeFile(path, tracks, tempos)) {
+        LOGI() << "Live performance MIDI written: " << path.toStdString()
+               << ", events: " << eventCount
+               << ", duration: " << durationSecs << " s";
+    }
+}
+
+} // namespace
+
 void NotationMidiInput::applyQuantizationResult(const QString& jsonResult)
 {
     Score* sc = score();
@@ -1046,6 +1163,10 @@ void NotationMidiInput::applyQuantizationResult(const QString& jsonResult)
     }
     if (playbackController()->isPlaying()) {
         dispatcher()->dispatch("play");
+    }
+
+    if (configuration()->exportPerformanceMidi()) {
+        exportCaptureTimePerformanceMidi(sc, m_recordedNotes, recStaffCheck, isPartMultiStaff, splitPitch, m_recordingStartTick);
     }
 
     disableMetronome();

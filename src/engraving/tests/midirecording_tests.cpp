@@ -22,6 +22,10 @@
 
 #include <gtest/gtest.h>
 
+#include <map>
+#include <string>
+#include <vector>
+
 #include "engraving/dom/chord.h"
 #include "engraving/dom/chordrest.h"
 #include "engraving/dom/engravingobject.h"
@@ -32,6 +36,7 @@
 #include "engraving/dom/segment.h"
 #include "engraving/dom/tie.h"
 #include "engraving/editing/midirecorder.h"
+#include "engraving/editing/midiperformancewriter.h"
 #include "engraving/editing/undo.h"
 #include "engraving/types/constants.h"
 #include "engraving/types/fraction.h"
@@ -243,5 +248,145 @@ TEST_F(MidiRecordingTests, UndoRedoPackage)
     ASSERT_TRUE(revertedSeg->element(0)->isRest());
 
     delete score;
+}
+
+namespace {
+
+uint32_t readBE32(const std::vector<uint8_t>& bytes, size_t offset)
+{
+    return (static_cast<uint32_t>(bytes.at(offset)) << 24)
+           | (static_cast<uint32_t>(bytes.at(offset + 1)) << 16)
+           | (static_cast<uint32_t>(bytes.at(offset + 2)) << 8)
+           | static_cast<uint32_t>(bytes.at(offset + 3));
+}
+
+uint16_t readBE16(const std::vector<uint8_t>& bytes, size_t offset)
+{
+    return static_cast<uint16_t>((static_cast<uint16_t>(bytes.at(offset)) << 8) | bytes.at(offset + 1));
+}
+
+size_t readVarLen(const std::vector<uint8_t>& bytes, size_t& offset)
+{
+    size_t value = 0;
+    while (offset < bytes.size()) {
+        const uint8_t byte = bytes.at(offset++);
+        value = (value << 7) | (byte & 0x7F);
+        if ((byte & 0x80) == 0) {
+            break;
+        }
+    }
+    return value;
+}
+
+struct ParsedTrack {
+    size_t noteOns = 0;
+    size_t noteOffs = 0;
+    std::map<int, int> onsByPitch;
+    std::map<int, int> offsByPitch;
+    bool hasTempo = false;
+};
+
+ParsedTrack parseTrack(const std::vector<uint8_t>& bytes, size_t begin, size_t end)
+{
+    ParsedTrack parsed;
+    size_t offset = begin;
+    while (offset < end) {
+        readVarLen(bytes, offset);
+        if (offset >= end) {
+            break;
+        }
+
+        const uint8_t status = bytes.at(offset++);
+        if (status == 0xFF) {
+            if (offset >= end) {
+                break;
+            }
+            const uint8_t type = bytes.at(offset++);
+            const size_t length = readVarLen(bytes, offset);
+            if (type == 0x51) {
+                parsed.hasTempo = true;
+            }
+            offset += length;
+            continue;
+        }
+
+        const uint8_t kind = status & 0xF0;
+        if (kind == 0x90 || kind == 0x80) {
+            const int pitch = bytes.at(offset);
+            const int velocity = bytes.at(offset + 1);
+            offset += 2;
+            if (kind == 0x90 && velocity > 0) {
+                ++parsed.noteOns;
+                ++parsed.onsByPitch[pitch];
+            } else {
+                ++parsed.noteOffs;
+                ++parsed.offsByPitch[pitch];
+            }
+            continue;
+        }
+
+        // No other channel events are emitted by the writer; bail out if seen.
+        break;
+    }
+    return parsed;
+}
+
+} // namespace
+
+TEST_F(MidiRecordingTests, PerformanceMidiWriterProducesParsableType1Smf)
+{
+    std::vector<PerformanceTrack> tracks(2);
+    tracks[0].name = "Piano";
+    tracks[0].notes = {
+        { 60, 100, 0, 480 },    // quarter
+        { 64, 90, 240, 240 },   // overlapping note on beat 2
+        { 67, 80, 360, 120 },
+    };
+    tracks[1].name = "Bass";
+    tracks[1].notes = {
+        { 48, 70, 0, 960 },
+        { 36, 60, 480, 0 },     // zero-length note must still be paired
+    };
+
+    std::vector<PerformanceTempo> tempos = { { 0, 120.0 } };
+    const std::vector<uint8_t> bytes = MidiPerformanceWriter::buildSmf(tracks, tempos);
+
+    ASSERT_GE(bytes.size(), 14u);
+    EXPECT_EQ(std::string(reinterpret_cast<const char*>(bytes.data()), 4), "MThd");
+    EXPECT_EQ(readBE32(bytes, 4), 6u);
+    EXPECT_EQ(readBE16(bytes, 8), 1u);   // format 1
+    EXPECT_EQ(readBE16(bytes, 10), 3u);  // conductor + 2 performance tracks
+    EXPECT_EQ(readBE16(bytes, 12), 480u); // PPQ
+
+    size_t offset = 14;
+    std::vector<ParsedTrack> parsed;
+    for (int i = 0; i < 3; ++i) {
+        ASSERT_LE(offset + 8, bytes.size());
+        EXPECT_EQ(std::string(reinterpret_cast<const char*>(bytes.data() + offset), 4), "MTrk");
+        const uint32_t length = readBE32(bytes, offset + 4);
+        const size_t dataBegin = offset + 8;
+        const size_t dataEnd = dataBegin + length;
+        ASSERT_LE(dataEnd, bytes.size());
+        parsed.push_back(parseTrack(bytes, dataBegin, dataEnd));
+        offset = dataEnd;
+    }
+
+    EXPECT_TRUE(parsed[0].hasTempo);
+
+    size_t totalOns = 0;
+    size_t totalOffs = 0;
+    for (size_t t = 1; t < parsed.size(); ++t) {
+        EXPECT_EQ(parsed[t].noteOns, parsed[t].noteOffs);
+        EXPECT_EQ(parsed[t].onsByPitch, parsed[t].offsByPitch);
+        totalOns += parsed[t].noteOns;
+        totalOffs += parsed[t].noteOffs;
+    }
+
+    EXPECT_EQ(totalOns, 5u);
+    EXPECT_EQ(totalOffs, 5u);
+
+    // The zero-length note (pitch 36) still produced an on/off pair in the bass track.
+    EXPECT_EQ(parsed[2].onsByPitch.count(36), 1u);
+    EXPECT_EQ(parsed[2].offsByPitch.count(36), 1u);
 }
 } // namespace mu::engraving

@@ -72,6 +72,7 @@ PreferencesPage {
             startNoteInputWhenPressingKey: noteInputModel.startNoteInputAtSelectedNoteRestWhenPressingMidiKey
             advanceToNextNote: noteInputModel.advanceToNextNoteOnKeyRelease
             delayBetweenNotes: noteInputModel.delayBetweenNotesInRealTimeModeMilliseconds
+            exportPerformanceMidi: noteInputModel.exportPerformanceMidi
 
             navigation.section: root.navigationSection
             navigation.order: root.navigationOrderStart + 2
@@ -90,6 +91,10 @@ PreferencesPage {
 
             onDelayBetweenNotesChangeRequested: function(delay) {
                 noteInputModel.delayBetweenNotesInRealTimeModeMilliseconds = delay
+            }
+
+            onExportPerformanceMidiChangeRequested: function(exportMidi) {
+                noteInputModel.exportPerformanceMidi = exportMidi
             }
         }
 

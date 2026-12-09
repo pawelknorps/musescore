@@ -94,6 +94,7 @@ static const Settings::Key IS_CANVAS_ORIENTATION_VERTICAL_KEY(module_name, "ui/c
 static const Settings::Key COLOR_NOTES_OUTSIDE_OF_USABLE_PITCH_RANGE(module_name, "score/note/warnPitchRange");
 static const Settings::Key WARN_GUITAR_BENDS(module_name, "score/note/warnGuitarBends");
 static const Settings::Key REALTIME_DELAY(module_name, "io/midi/realtimeDelay");
+static const Settings::Key EXPORT_PERFORMANCE_MIDI(module_name, "application/io/recording/exportPerformanceMidi");
 static const Settings::Key PEDAL_RELEASE_GAP_MS(module_name, "application/playback/pedalReleaseGapMs");
 static const Settings::Key USE_MIDI_VELOCITY_AND_DURATION_DURING_NOTE_INPUT(module_name,
                                                                             "io/midi/useMidiVelocityAndDurationDuringNoteInput");
@@ -317,6 +318,13 @@ void NotationConfiguration::init()
     settings()->setDefaultValue(REALTIME_DELAY, Val(750));
     settings()->valueChanged(REALTIME_DELAY).onReceive(this, [this](const Val& val) {
         m_delayBetweenNotesInRealTimeModeMillisecondsChanged.send(val.toInt());
+    });
+    settings()->setDefaultValue(EXPORT_PERFORMANCE_MIDI, Val(true));
+    settings()->setDescription(EXPORT_PERFORMANCE_MIDI,
+                               muse::trc("notation", "Save the raw, unquantized performance as a MIDI file next to the score"));
+    settings()->setCanBeManuallyEdited(EXPORT_PERFORMANCE_MIDI, true, Val(true));
+    settings()->valueChanged(EXPORT_PERFORMANCE_MIDI).onReceive(this, [this](const Val& val) {
+        m_exportPerformanceMidiChanged.send(val.toBool());
     });
 
     settings()->setDefaultValue(PEDAL_RELEASE_GAP_MS, Val(0));
@@ -1049,6 +1057,21 @@ void NotationConfiguration::setDelayBetweenNotesInRealTimeModeMilliseconds(int d
 async::Channel<int> NotationConfiguration::delayBetweenNotesInRealTimeModeMillisecondsChanged() const
 {
     return m_delayBetweenNotesInRealTimeModeMillisecondsChanged;
+}
+
+bool NotationConfiguration::exportPerformanceMidi() const
+{
+    return settings()->value(EXPORT_PERFORMANCE_MIDI).toBool();
+}
+
+void NotationConfiguration::setExportPerformanceMidi(bool value)
+{
+    settings()->setSharedValue(EXPORT_PERFORMANCE_MIDI, Val(value));
+}
+
+async::Channel<bool> NotationConfiguration::exportPerformanceMidiChanged() const
+{
+    return m_exportPerformanceMidiChanged;
 }
 
 int NotationConfiguration::pedalReleaseGapMs() const

@@ -214,6 +214,10 @@ public:
     void setDelayBetweenNotesInRealTimeModeMilliseconds(int delayMs) override;
     muse::async::Channel<int> delayBetweenNotesInRealTimeModeMillisecondsChanged() const override;
 
+    bool exportPerformanceMidi() const override;
+    void setExportPerformanceMidi(bool value) override;
+    muse::async::Channel<bool> exportPerformanceMidiChanged() const override;
+
     bool useMidiVelocityAndDurationDuringNoteInput() const override;
     void setUseMidiVelocityAndDurationDuringNoteInput(bool use) override;
     muse::async::Channel<bool> useMidiVelocityAndDurationDuringNoteInputChanged() const override;
@@ -279,6 +283,7 @@ private:
     muse::async::Channel<bool> m_colorNotesOutsideOfUsablePitchRangeChanged;
     muse::async::Channel<bool> m_warnGuitarBendsChanged;
     muse::async::Channel<int> m_delayBetweenNotesInRealTimeModeMillisecondsChanged;
+    muse::async::Channel<bool> m_exportPerformanceMidiChanged;
     muse::async::Channel<int> m_notePlayDurationMillisecondsChanged;
     muse::async::Channel<int> m_pedalReleaseGapMsChanged;
     muse::async::Channel<bool> m_useMidiVelocityAndDurationDuringNoteInputChanged;
