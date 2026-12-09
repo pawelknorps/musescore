@@ -62,10 +62,21 @@ unreleased code.
 patch-stack replay costs ≤ 2 working days and needs ≤ 3 hot-file hunks. Until then, 4.7.x.
 
 `main` is out of scope as a shipping base **by definition**: no tag, no beta artefact, 5.0.0-dev
-changes daily. It stays a probe branch until upstream cuts a tag. Decision pending the
-`future/upstream-main` experiment: replay the 104-file delta onto `9d24320b1b`, then configure and
-build 5.0.0-dev with Qt 6.11.1. Outcome determines whether a 5.0 switch is a 1-day, 1-week or
-rewrite-sized job.
+changes daily.
+
+**5.0-dev evaluated and rejected (2026-12-09).** The recorder delta did apply to `9d24320b1b` with
+zero rejected hunks (`e0a6ac146d`), but the base fails on three compounding facts:
+
+1. API drift in the framework — the recorder's call sites hit the new `rcommand` API
+   (`dispatch(const char[8])` is rejected; `dispatch(const Command&, Params&)` is required now).
+2. Build environment instability on that tree (`sccache: failed to zip up compiler outputs`).
+3. **`src/framework` moved into the `muse` submodule** (`muse_framework@fa094692`, mounted at
+   `muse/`). The MCP bridge depends on `muse/framework/network/api/websocketserverapi.*`, so
+   supporting it means forking a second repository and bumping gitlinks — pure tax before the first
+   feature ships.
+
+Revisit only when upstream tags 4.8/5.0. `future/upstream-main` is parked; worktree
+`/Volumes/pawel_data/DEV2026/muse-main` can be removed.
 
 ## The three failure modes
 

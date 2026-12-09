@@ -70,6 +70,15 @@ No C++ required; each is days, not months:
   effort and has nothing to unwind when upstream ships its own.
 - **Practice / follow-you mode** consuming the live note stream + `seek`/pause (designs in `HARVEST.md`).
 
+## P6 — external piano roll (out-of-tree, after P5 primitives)
+
+Two explicit cuts, ship in days not months:
+
+- **Cut 1 (2–3 days, read-only):** note dump (`pitch, tick/ms, duration, staff/voice, hand`),
+  playhead + scrub via `seek`, live MIDI overlay from `liveNotesChanged`. Zero undo risk.
+- **Cut 2:** bidirectional editing (move/resize/velocity/add/delete) — requires stable element IDs
+  and atomic undo-grouped mutations over the bridge. Never block Cut 1 on Cut 2.
+
 ## Watch list (no work)
 
 - Piano roll: upstream 4.8 (Feb 2027) and 5.0 (H2 2027) do **not** include it; official position is
