@@ -21,6 +21,11 @@ practice mode). Transport: **WebSocket**, JSON text frames, one connection per c
 All timestamps are **milliseconds**, never microseconds. Default bridge endpoint is
 `ws://127.0.0.1:8766` (the QML plugin channel on 8765 is a different thing).
 
+Requests may carry an optional `"id": <int>`. If present, the server echoes it in the corresponding
+reply/event (`hello`, `score`, `position`, `error`), giving clients correlation without a second
+protocol. Clients that omit `id` must tolerate ordering-only correlation (one outstanding request at
+a time) — that is what `mcp-musescore` does today.
+
 Requests are fire-and-forget unless the type defines a reply. `seek` must be idempotent and clamped
 to the score range.
 

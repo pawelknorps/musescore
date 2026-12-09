@@ -144,6 +144,27 @@ not the expectations.
 - `#14428` (keyboard shows played notes) is P2, open since 2022; upstream declined the 2024 design
   for performance/architecture reasons, then never scheduled the replacement.
 
+## 6. Reusable sources (evaluated 2026-12-09)
+
+Per need, the least-work pick. All licences verified compatible (MIT/Apache-2/GPL-3).
+
+| Need | Take this | Why | Cost |
+|---|---|---|---|
+| Piano roll (editable) | `g200kg/webaudio-pianoroll` (Apache-2.0, one 45 KB file, web component) | drag/edit/zoom/play cursor + a `notes` array we refill from the WS; no velocity rendering | low–med |
+| Piano roll (GPU velocity shading) | `ryohey/signal` — `TickTransform.ts`, `NoteRectangles.tsx`, `NoteShader.ts` | velocity packed into a buffer; monorepo-internal packages (`@signal-app/pianoroll-editor`) are **not on npm**, so vendor | high |
+| Velocity lane | `signal/packages/velocity-editor/src/createVelocityEditor.ts` | standalone factory | med |
+| Practice / follow matching | `PaulJoshi/OpenKeys` (MIT, TS): `core/follow/{wait,playalong,followme}.ts`, `core/judge/{match,windows,scoring}.ts`, `core/score/events.ts` (`buildMoments` chord grouping) | plain TS, no DOM, synthetic-event tests; chord windows, held keys, tempo-scaled tolerance | low |
+| Practice (baseline) | `CPJKU/score_following_game` (MIT, Python) | optimal-agent reference only | high |
+| MIDI export diff | `ryohey/MIDI-Diff` `src/midi/{toAbsolute,noteAssembler,changes}.ts` + `mido` for CI | tick-accurate event diff → added/deleted/moved/modified | low–med |
+| MIDI diff (alt) | `JX-Shen/Battuta` `src/diff.rs` (MIT, Rust) | per-tick event multiset, PPQ guard, duration tolerance | med |
+| Bridge envelope/auth | Home Assistant `components/websocket_api/{auth,connection,commands}` (Apache-2.0) | `auth_required → auth → auth_ok`, monotonic `id`, subscribe fan-out | low–med |
+| Bridge origin check/fan-out | `getpaseo/paseo` `websocket-server.ts` + `.origin.test.ts` (Apache-2.0) | loopback alias allowlist, port-strict checks, connected-clients fan-out | med |
+
+Rejected: `minagishl/react-piano-roll` (falling notes only), `obs-websocket` (GPL-2.0 → ideas only),
+`rpc-websockets` (LGPLv3), `Teskann/midiff` (no licence file).
+
+
+
 ## 5. Source policy (do not re-litigate)
 
 - **Steal widely, integrate narrowly.** Any GitHub source is fair game if the net cost drops after
