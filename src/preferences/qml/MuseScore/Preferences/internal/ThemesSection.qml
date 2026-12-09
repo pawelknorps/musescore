@@ -49,12 +49,12 @@ BaseSection {
     signal ensureContentVisibleRequested(var contentRect)
 
     Column {
-        width: parent.width
+        width: (parent && parent.width > 0) ? parent.width : 650
         spacing: 24
 
         ThemeSamplesList {
             id: themeSamplesList
-            width: parent.width
+            width: (parent && parent.width > 0) ? parent.width : 650
             spacing: root.columnWidth + root.columnSpacing - sampleWidth
 
             navigationPanel: root.navigation
@@ -66,12 +66,12 @@ BaseSection {
         }
 
         Column {
-            width: parent.width
+            width: (parent && parent.width > 0) ? parent.width : 650
             spacing: 12
 
             CheckBox {
                 id: followSystemThemeCheckBox
-                width: parent.width
+                width: (parent && parent.width > 0) ? parent.width : 650
 
                 text: qsTrc("preferences", "Follow system theme")
 
@@ -86,7 +86,7 @@ BaseSection {
             }
 
             CheckBox {
-                width: parent.width
+                width: (parent && parent.width > 0) ? parent.width : 650
 
                 text: qsTrc("preferences", "Enable high-contrast")
 

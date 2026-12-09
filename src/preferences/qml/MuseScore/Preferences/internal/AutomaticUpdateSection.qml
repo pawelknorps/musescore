@@ -37,7 +37,7 @@ BaseSection {
 
     CheckBox {
         id: needCheckBox
-        width: parent.width
+        width: (parent && parent.width > 0) ? parent.width : 650
 
         text: qsTrc("preferences", "Check to see if a new version of MuseScore Studio is available")
 
@@ -53,7 +53,7 @@ BaseSection {
     }
 
     StyledTextLabel {
-        width: parent.width
+        width: (parent && parent.width > 0) ? parent.width : 650
 
         text: qsTrc("preferences", "Update checking requires network access. In order to protect your privacy, MuseScore Studio does not store any personal information. See our <a href=\"%1\">privacy policy</a> for more info.")
               .arg(root.museScorePrivacyPolicyUrl)

@@ -36,7 +36,7 @@ BaseSection {
     rowSpacing: spacing
 
     StyledTextLabel {
-        width: parent.width
+        width: (parent && parent.width > 0) ? parent.width : 650
 
         text: qsTrc("preferences", "Generate MP3 audio for private cloud scores")
 
@@ -44,7 +44,7 @@ BaseSection {
     }
 
     AudioGenerationSettings {
-        width: parent.width
+        width: (parent && parent.width > 0) ? parent.width : 650
         columnWidth: root.columnWidth
 
         navigationPanel: root.navigation

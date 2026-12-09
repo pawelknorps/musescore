@@ -82,7 +82,7 @@ Item {
                 id: rowTreeDelegate
 
                 height: 36
-                width: parent.width
+                width: (parent && parent.width > 0) ? parent.width : 650
             }
         }
 

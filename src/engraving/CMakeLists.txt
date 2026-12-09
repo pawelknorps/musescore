@@ -156,6 +156,8 @@ target_sources(engraving PRIVATE
     editing/elementeditdata.h
     editing/mscoreview.cpp
     editing/mscoreview.h
+    editing/midirecorder.cpp
+    editing/midirecorder.h
     editing/splitjoinmeasure.cpp
     editing/splitjoinmeasure.h
     editing/textedit.cpp
@@ -435,3 +437,4 @@ endif()
 if (MSVC_IDE)
     target_sources(engraving PRIVATE engraving.natvis)
 endif()
+set_source_files_properties(${CMAKE_CURRENT_LIST_DIR}/editing/midirecorder.cpp PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)

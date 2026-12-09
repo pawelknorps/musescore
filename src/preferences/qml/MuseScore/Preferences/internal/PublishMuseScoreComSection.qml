@@ -36,7 +36,7 @@ BaseSection {
     CheckBox {
         id: alsoShareAudioComCheckBox
 
-        width: parent.width
+        width: (parent && parent.width > 0) ? parent.width : 650
 
         text: qsTrc("preferences", "Always prompt to share on Audio.com after publishing to MuseScore.com")
 

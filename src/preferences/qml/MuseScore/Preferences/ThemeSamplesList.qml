@@ -79,7 +79,7 @@ ListView {
         }
 
         RoundedRadioButton {
-            width: parent.width
+            width: (parent && parent.width > 0) ? parent.width : 650
             checked: root.currentThemeCode === modelData.codeKey
             text: modelData.title
 

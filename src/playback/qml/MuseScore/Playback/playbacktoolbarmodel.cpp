@@ -26,6 +26,9 @@
 #include "ui/view/musicalsymbolcodes.h"
 #include "playback/playbacktypes.h"
 #include "playback/internal/playbackuiactions.h"
+#include "notation/inotationmidiinput.h"
+#include "notation/inotationinteraction.h"
+#include "QTimer"
 
 using namespace mu::playback;
 using namespace mu::notation;
@@ -60,7 +63,15 @@ void PlaybackToolBarModel::setupConnections()
 
     playbackController()->isPlayingChanged().onNotify(this, [this]() {
         onActionsStateChanges({ PLAY_ACTION_CODE });
+        emit isMidiRecordingChanged();
     });
+
+    QTimer* recPollTimer = new QTimer(this);
+    recPollTimer->setInterval(120);
+    connect(recPollTimer, &QTimer::timeout, this, [this]() {
+        emit isMidiRecordingChanged();
+    });
+    recPollTimer->start();
 
     playbackController()->currentPlaybackPositionChanged().onReceive(this, [this](secs_t secs, midi::tick_t) {
         updatePlayPosition(secs);
@@ -335,4 +346,20 @@ QVariant PlaybackToolBarModel::tempo() const
 qreal PlaybackToolBarModel::tempoMultiplier() const
 {
     return playbackController()->tempoMultiplier();
+}
+
+bool PlaybackToolBarModel::isMidiRecording() const
+{
+    auto notation = globalContext()->currentNotation();
+    if (!notation || !notation->interaction() || !notation->midiInput()) {
+        return false;
+    }
+    auto midiIn = notation->midiInput();
+    return midiIn->isRecording() || midiIn->isRecordingArmed();
+}
+
+void PlaybackToolBarModel::toggleMidiRecording()
+{
+    dispatcher()->dispatch(ActionCode("midi-realtime-record"));
+    emit isMidiRecordingChanged();
 }

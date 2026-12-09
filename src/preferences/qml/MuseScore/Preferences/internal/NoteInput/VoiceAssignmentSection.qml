@@ -35,13 +35,13 @@ BaseSection {
     title: qsTrc("preferences", "Voice assignment")
 
     StyledTextLabel {
-        width: parent.width
+        width: (parent && parent.width > 0) ? parent.width : 650
         text: qsTrc("preferences", "When entered, dynamics and hairpins should affect")
         horizontalAlignment: Text.AlignLeft
     }
 
     RoundedRadioButton {
-        width: parent.width
+        width: (parent && parent.width > 0) ? parent.width : 650
 
         text: qsTrc("preferences", "All voices on the instrument")
 
@@ -57,7 +57,7 @@ BaseSection {
     }
 
     RoundedRadioButton {
-        width: parent.width
+        width: (parent && parent.width > 0) ? parent.width : 650
 
         text: qsTrc("preferences", "Only the voice they are applied to")
 

@@ -32,7 +32,7 @@ BaseSection {
     property var model: null
 
     ColumnLayout {
-        width: parent.width
+        width: (parent && parent.width > 0) ? parent.width : 650
         height: 30
 
         spacing: 12

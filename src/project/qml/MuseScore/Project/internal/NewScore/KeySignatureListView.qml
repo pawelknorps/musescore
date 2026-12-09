@@ -31,6 +31,7 @@ import MuseScore.Project
 
 GridView {
     id: root
+    default property alias data: root.data
     
     property var currentSignature: null
     property string mode: ""
@@ -78,7 +79,7 @@ GridView {
             width: root.cellWidth - prv.spacing
 
             radius: 3
-            isSelected: delegateItem.modelData.titleMajor === root.currentSignature.titleMajor
+            isSelected: Boolean(delegateItem.modelData && root.currentSignature && delegateItem.modelData.titleMajor === root.currentSignature.titleMajor)
 
             navigation.name: keySignature.text
             navigation.panel: root.navigationPanel

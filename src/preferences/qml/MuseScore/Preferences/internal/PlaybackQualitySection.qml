@@ -36,7 +36,7 @@ BaseSection {
     CheckBox {
         id: useSoundFontLowPassFilterCheckBox
 
-        width: parent.width
+        width: (parent && parent.width > 0) ? parent.width : 650
 
         text: qsTrc("preferences", "Use warmer instrument sound (MS Basic/SoundFont only)")
 

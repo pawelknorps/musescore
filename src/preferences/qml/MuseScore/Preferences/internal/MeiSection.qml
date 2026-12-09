@@ -35,7 +35,7 @@ BaseSection {
 
     CheckBox {
         id: meiImportLayoutBox
-        width: parent.width
+        width: (parent && parent.width > 0) ? parent.width : 650
 
         text: qsTrc("preferences", "Import MEI layout")
 

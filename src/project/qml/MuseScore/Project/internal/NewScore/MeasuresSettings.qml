@@ -50,14 +50,14 @@ FlatButton {
         property string pickupMessage: {
             if (withPickupMeasure.checked) {
                 return qsTrc("project/newscore", "pickup:") + " " +
-                        root.model.pickupTimeSignature.numerator + "/" + root.model.pickupTimeSignature.denominator
+                        (root.model ? root.model.pickupTimeSignature.numerator + "/" + root.model.pickupTimeSignature.denominator : "1/4")
             }
 
             return qsTrc("project/newscore", "no pickup")
         }
 
         font: ui.theme.largeBodyFont
-        text: qsTrc("project/newscore", "%Ln measure(s),", "", root.model.measureCount) + "\n" + pickupMessage
+        text: qsTrc("project/newscore", "%Ln measure(s),", "", root.model ? root.model.measureCount : 32) + "\n" + pickupMessage
     }
 
     onClicked: {
@@ -98,7 +98,7 @@ FlatButton {
                 Layout.topMargin: 26
                 Layout.leftMargin: 32
 
-                checked: root.model.withPickupMeasure
+                checked: root.model ? root.model.withPickupMeasure : false
 
                 text: qsTrc("project/newscore", "Create pickup measure")
 

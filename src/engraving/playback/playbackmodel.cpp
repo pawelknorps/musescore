@@ -332,6 +332,8 @@ void PlaybackModel::triggerEventsForItems(const std::vector<const EngravingItem*
             if (!item->isNote() || toNote(item)->userVelocity() == 0) {
                 const int utick = repeats.tick2utick(item->tick().ticks());
                 dynamicLevel = ctx->appliableDynamicLevel(item->track(), utick);
+            } else if (toNote(item)->userVelocity() >= 96) {
+                dynamicLevel = std::max(dynamicLevel, dynamicLevelFromType(muse::mpe::DynamicType::f));
             }
             dynamics[static_cast<muse::mpe::layer_idx_t>(item->track())][timestamp] = dynamicLevel;
         }

@@ -22,7 +22,15 @@
 #ifndef MU_NOTATION_NOTATIONMIDIINPUT_H
 #define MU_NOTATION_NOTATIONMIDIINPUT_H
 
+#include <vector>
+#include <unordered_map>
+
 #include <QTimer>
+#include <QElapsedTimer>
+#include "async/asyncable.h"
+
+#include "midi/midievent.h"
+#include "engraving/editing/midirecorder.h"
 
 #include "modularity/ioc.h"
 #include "playback/iplaybackcontroller.h"
@@ -39,7 +47,7 @@ class Score;
 }
 
 namespace mu::notation {
-class NotationMidiInput : public INotationMidiInput, public muse::Contextable
+class NotationMidiInput : public INotationMidiInput, public muse::Contextable, public muse::async::Asyncable
 {
     muse::GlobalInject<INotationConfiguration> configuration;
     muse::ContextInject<playback::IPlaybackController> playbackController = { this };
@@ -53,6 +61,15 @@ public:
     muse::async::Channel<std::vector<const Note*> > notesReceived() const override;
 
     void onRealtimeAdvance() override;
+
+    muse::async::Channel<MidiQuantizeDialogRequest> quantizeDialogRequested() const override { return m_quantizeDialogChannel; }
+    void applyQuantizationResult(const QString& jsonResult) override;
+    void cancelQuantization() override;
+
+    void armRecording() override;
+    void stopRecording() override;
+    bool isRecording() const override;
+    bool isRecordingArmed() const override;
 
 private:
     mu::engraving::Score* score() const;
@@ -90,6 +107,8 @@ private:
     INotationInteractionPtr m_notationInteraction;
     INotationUndoStackPtr m_undoStack;
     muse::async::Channel<std::vector<const Note*> > m_notesReceivedChannel;
+    muse::async::Channel<MidiQuantizeDialogRequest> m_quantizeDialogChannel;
+    int m_pendingMeasureTicks = 1920;
 
     QTimer m_processTimer;
     std::vector<muse::midi::Event> m_eventsQueue;
@@ -99,7 +118,20 @@ private:
     bool m_allowRealtimeRests = false;
 
     bool m_shouldDisableMetronome = false;
+    bool m_shouldDisableCountIn = false;
     bool m_holdingNotesInInputByDuration = false;
+
+    enum class RecordingModeState { Inactive, Armed, Recording };
+    RecordingModeState m_recordState = RecordingModeState::Inactive;
+    std::vector<mu::engraving::RecordedNote> m_recordedNotes;
+    struct ActiveMidiRecordNote { int velocity = 80; int startTick = 0; };
+    std::unordered_map<int, ActiveMidiRecordNote> m_recordingActiveNotes;
+    int m_recordingStartTick = 0;
+    int m_lastPlaybackTick = 0;
+    mu::engraving::staff_idx_t m_recordingStaffIdx = 0;
+    double m_lastPlaybackSecs = 0.0;
+    double m_recordBasePlaybackSecs = 0.0;
+    QElapsedTimer m_recordElapsedTimer;
 
     struct PlayingNote {
         bool isPreview = false;

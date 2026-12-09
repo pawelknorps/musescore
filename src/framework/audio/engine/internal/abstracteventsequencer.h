@@ -1,3 +1,4 @@
+#include "midi/miditypes.h"
 /*
  * SPDX-License-Identifier: GPL-3.0-only
  * MuseScore-CLA-applies
@@ -198,14 +199,33 @@ public:
         }
 
         // Empty sequence means to continue the previous sequence
-        result.emplace(m_playbackPosition, EventSequence());
+        const msecs_t startPlaybackPosition = m_playbackPosition;
+        result.emplace(startPlaybackPosition, EventSequence());
         m_playbackPosition += nextMsecs;
 
-        if (m_currentMainSequenceIt == m_mainStreamEvents.cend()) {
-            return result;
+        if (m_currentMainSequenceIt != m_mainStreamEvents.cend()) {
+            handleMainStream(result);
         }
 
-        handleMainStream(result);
+        if (!m_offStreamEvents.empty() && m_currentOffSequenceIt != m_offStreamEvents.cend()) {
+            m_offstreamPosition += nextMsecs;
+            EventSequenceMap offResult;
+            handleOffStream(offResult);
+            EventSequence& currentSeq = result[startPlaybackPosition];
+            for (auto& pair : offResult) {
+                for (auto& ev : pair.second) {
+                    if constexpr (std::is_same_v<decltype(ev), std::variant<muse::midi::Event>&>) {
+                        const auto& mev = std::get<muse::midi::Event>(ev);
+                        if (mev.opcode() == muse::midi::Event::Opcode::NoteOn
+                            || mev.opcode() == muse::midi::Event::Opcode::NoteOff) {
+                            currentSeq.push_back(std::move(ev));
+                        }
+                    } else {
+                        currentSeq.push_back(std::move(ev));
+                    }
+                }
+            }
+        }
 
         return result;
     }

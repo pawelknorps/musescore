@@ -44,7 +44,7 @@ BaseSection {
 
     ToggleButton {
         id: enableMidiInputToggle
-        width: parent.width
+        width: (parent && parent.width > 0) ? parent.width : 650
 
         text: qsTrc("preferences", "Enable MIDI input")
 
@@ -59,7 +59,7 @@ BaseSection {
 
     CheckBox {
         id: startNoteInputWhenPressingKeyBox
-        width: parent.width
+        width: (parent && parent.width > 0) ? parent.width : 650
 
         enabled: root.midiInputEnabled
         text: qsTrc("preferences", "When pressing a key, begin note input at the selected measure, note, or rest")
@@ -74,20 +74,20 @@ BaseSection {
     }
 
     ExpandableBlank {
-        width: parent.width
+        width: (parent && parent.width > 0) ? parent.width : 650
 
         enabled: root.midiInputEnabled
         title: qsTrc("preferences", "Real-time input modes")
         isExpanded: false
 
         contentItemComponent: Column {
-            width: parent.width
+            width: (parent && parent.width > 0) ? parent.width : 650
 
             spacing: root.spacing
 
             CheckBox {
                 id: advanceToNextNoteBox
-                width: parent.width
+                width: (parent && parent.width > 0) ? parent.width : 650
 
                 enabled: root.midiInputEnabled
                 text: qsTrc("preferences", "Advance to next note on key release")

@@ -118,8 +118,8 @@ FlatButton {
                 Layout.fillHeight: true
                 Layout.fillWidth: true
 
-                model: root.model.keySignatureList()
-                currentSignature: root.model.keySignature
+                model: root.model ? root.model.keySignatureList() : []
+                currentSignature: root.model ? root.model.keySignature : null
                 mode: root.mode
 
                 navigationPanel.name: "KeySignaturesPanel"

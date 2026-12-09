@@ -40,6 +40,32 @@ public:
     virtual muse::async::Channel<std::vector<const Note*> > notesReceived() const = 0;
 
     virtual void onRealtimeAdvance() = 0;
+
+    struct MidiQuantizeDialogRequest {
+        int tsNum = 4;
+        int tsDenom = 4;
+        int gridIndex = 2;
+        bool allowTriplets = false;
+        bool regroupRhythms = true;
+        bool deSwing = false;
+        bool preserveVelocity = false;
+        bool generateDynamics = false;
+        int latencyMs = 20;
+        int bufSize = 0;
+        int smpRate = 0;
+        bool showSplitOption = false;
+        int splitIndex = 0;
+        int voiceModeIndex = 1;
+    };
+
+    virtual muse::async::Channel<MidiQuantizeDialogRequest> quantizeDialogRequested() const { return {}; }
+    virtual void applyQuantizationResult(const QString&) {}
+    virtual void cancelQuantization() {}
+
+    virtual void armRecording() {}
+    virtual void stopRecording() {}
+    virtual bool isRecording() const { return false; }
+    virtual bool isRecordingArmed() const { return false; }
 };
 
 using INotationMidiInputPtr = std::shared_ptr<INotationMidiInput>;

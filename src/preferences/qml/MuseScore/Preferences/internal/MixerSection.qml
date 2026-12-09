@@ -36,7 +36,7 @@ BaseSection {
     CheckBox {
         id: muteHiddenInstrumentsCheckBox
 
-        width: parent.width
+        width: (parent && parent.width > 0) ? parent.width : 650
 
         text: qsTrc("preferences", "Toggle track mute by showing/hiding instruments in the Layout panel")
 

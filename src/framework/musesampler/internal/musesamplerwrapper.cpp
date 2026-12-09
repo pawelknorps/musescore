@@ -147,7 +147,7 @@ samples_t MuseSamplerWrapper::process(float* buffer, samples_t samplesPerChannel
 
     bool active = isActive();
 
-    if (!active) {
+    if (currentRenderMode() != RenderMode::OfflineMode) {
         msecs_t nextMicros = samplesToMsecs(samplesPerChannel, m_outputSpec.sampleRate);
         MuseSamplerSequencer::EventSequenceMap sequences = m_sequencer.movePlaybackForward(nextMicros);
 

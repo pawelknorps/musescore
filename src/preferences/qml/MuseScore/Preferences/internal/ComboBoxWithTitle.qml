@@ -50,7 +50,7 @@ Row {
     StyledTextLabel {
         id: titleLabel
 
-        width: root.columnWidth
+        width: root ? root.columnWidth : 208
         anchors.verticalCenter: parent.verticalCenter
 
         horizontalAlignment: Qt.AlignLeft
@@ -61,9 +61,13 @@ Row {
     StyledDropdown {
         id: comboBox
 
-        width: root.columnWidth
+        width: root ? root.columnWidth : 208
 
-        navigation.accessible.name: root.title + " " + currentText
+        Component.onCompleted: {
+            if (navigation && navigation.accessible) {
+                navigation.accessible.name = (root ? root.title : "") + " " + currentText
+            }
+        }
 
         indeterminateText: ""
 

@@ -40,7 +40,7 @@ BaseSection {
     RadioButtonGroup {
         id: radioButtonList
 
-        width: parent.width
+        width: (parent && parent.width > 0) ? parent.width : 650
         height: implicitHeight
 
         spacing: 12
@@ -80,7 +80,7 @@ BaseSection {
 
     CheckBox {
         id: limitScrollAreaBox
-        width: parent.width
+        width: (parent && parent.width > 0) ? parent.width : 650
 
         text: qsTrc("preferences", "Limit scroll area to page borders")
 
