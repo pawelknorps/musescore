@@ -20,6 +20,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 #include "bridgeserver.h"
+#include "bridgeclock.h"
 
 #include <algorithm>
 #include <chrono>
@@ -56,12 +57,6 @@ using namespace mu::engraving;
 static constexpr int DEFAULT_PORT = 8766;
 static constexpr int SCORE_CHUNK_SIZE = 50000;
 static constexpr int SCORE_REV_COALESCE_MS = 100;
-
-static uint64_t steadyMicros()
-{
-    using namespace std::chrono;
-    return static_cast<uint64_t>(duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count());
-}
 
 static QString generateToken()
 {

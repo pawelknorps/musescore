@@ -20,6 +20,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 #include "bridgestatepublisher.h"
+#include "bridgeclock.h"
 
 #include <chrono>
 #include <cmath>
@@ -35,12 +36,6 @@
 using namespace mu::notation;
 
 static constexpr int POSITION_INTERVAL_MS = 33; // ~30 Hz
-
-static uint64_t steadyMicros()
-{
-    using namespace std::chrono;
-    return static_cast<uint64_t>(duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count());
-}
 
 BridgeStatePublisher::BridgeStatePublisher(const muse::modularity::ContextPtr& iocCtx, EventCallback onEvent)
     : muse::Contextable(iocCtx), m_onEvent(std::move(onEvent))

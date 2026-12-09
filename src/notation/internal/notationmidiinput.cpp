@@ -23,6 +23,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 #include "notationmidiinput.h"
+#include "bridgeclock.h"
 #include "audio/main/iaudioconfiguration.h"
 
 #include <QGuiApplication>
@@ -53,12 +54,6 @@ using namespace mu::notation;
 using namespace mu::engraving;
 
 static constexpr int PROCESS_INTERVAL = 20;
-
-static uint64_t steadyMicros()
-{
-    using namespace std::chrono;
-    return static_cast<uint64_t>(duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count());
-}
 
 static mu::playback::IPlaybackController::PlayParams makeNoteOnParams(bool infiniteDuration)
 {
