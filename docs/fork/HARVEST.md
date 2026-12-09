@@ -46,7 +46,7 @@ with *their* main, which does not imply conflict with 4.7.8.
 
 | Source | Base | Licence | Verdict |
 |---|---|---|---|
-| `pianomania-gg/composer` | v4.7.4, **not** a GitHub fork | GPLv3 | Harvest the **MIDI-export test harness** (fixtures + reference MIDI YAMLs). Game-specific trimming is noise. Not cherry-pickable — no shared history, so patch by hand. |
+| `pianomania-gg/composer` | **v4.7.4** (`UPSTREAM_BASE`), 1064 files +210k/−10k, full fork **not** a GitHub fork | GPL-3.0-only | Harvest the **test harness as a spec** (52 QTests + fixtures + gating target); the export engine is entangled with new DOM props and a rewritten layout — do not port. Details in §3a. |
 | `flappix/MuseScore-mcp-fixes` (`mcp`) | **v4.7.7**, 26 files +517/−33, single squashed commit `85942d9` | GPL-3.0 | Only source that is genuinely cherry-pickable, and **v4.7.8-clean** (4.7.8 touches none of its files). Harvest the transport/mixer surface — details below. |
 | `Celeste-fr/MS3-MS4playback-SSO` | MS 3.7 | **GPLv2 → incompatible with our GPLv3** | Ideas only, no code. Branches: `onset-model` (measured per-patch attack onset + transition glide, reduced by bootstrap rules), `reattack-split` (distinguish physical re-attack from too-short bow), `live-audio-guard` (chunk oversized ASIO blocks, sanitize non-finite samples, per-play health line). Only `live-audio-guard` maps cleanly onto 4.7. |
 | `caribeedu/cadenza` | MS4 QML plugin + Tauri | MIT | Design reference: per-note `{pitch, offset_ql, duration_ql, track, staff}`, asymmetric onset window `[-0.82·tol, +1.38·tol]` (tol≈130 ms), consumed-note set, `POST http://127.0.0.1:8765/score`, free-running transport (advisory validation, never stalls). |
@@ -85,6 +85,29 @@ Overlap with our `~/Code/mcp-musescore`: 73 tools, all notation-side, **zero** t
 metronome, loop or speed. So this patch is additive, not a duplicate. Cite: repo at
 `/Volumes/pawel_data/DEV2026/harvest/mcp`, plugin half at `/Volumes/pawel_data/DEV2026/harvest/ext`
 (81 tools, MIT, shared ghchen99 lineage; the 1:1 overlapping notation tools need no port).
+
+## 3a. pianomania composer — what is actually portable
+
+Earlier assumption corrected: their tests do **not** compare against YAML reference dumps. They
+assert MIDI events in code (note on/off ticks, velocities, pedal, trills, grace notes) — 52 QTests
+in `src/importexport/midi/tests/midiexport_timing_tests.cpp`, harness in `testbase.{cpp,h}`, target
+`iex_midi_pianomania_tests` gated on `Totals: 52 passed, 0 failed`
+(`src/importexport/midi/tests/CMakeLists.txt:35-86`).
+
+| Item | Size | Verdict |
+|---|---|---|
+| harness: `midiexport_timing_tests.cpp`, `testbase.*`, CMake gating | ~2,600 lines | **Harvest as spec**, then rebuild against 4.7.8 expectations |
+| fixtures: `midiexport_data/` (38 new `.mscx`, 4,603 lines) | 38 files | **Harvest**; only 2 use a fork-only tag |
+| export engine: `src/engraving/compat/midi/*` (velocity model 2,409 lines, render, pitchwheel) | +4,290 | Reject — depends on new `PianomaniaHeldNote`, `PyroSpan`, `RubatoZone` DOM props |
+| `src/engraving/pm/*` + `systemlayout.cpp` rewrite | +3,725 / +6,871 | Reject — piano auto-layout, not our problem |
+| MEI geometry exporter | +24,227 | Reject |
+| package export (`pianomaniaexport.*`, game bridge) | +2,571 | Reject — game-authoring contract |
+| piano trimming (templates, welcome/cloud removal) | small | Optional; low value for us |
+| `docs/pianomania-upstream-reference-tests.md`, `...-fork-provenance.md` | 175 lines | **Read** — explains why their upstream suites are red and what they ignore |
+
+Trap: the fork's engine rewrites MIDI export and the tests encode *its* ticks, so the suite passes
+only against that engine. Copy the **pattern** (in-code event assertions + gated fixture suite),
+not the expectations.
 
 ## 4. Upstream facts that shape the plan
 
