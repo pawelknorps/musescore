@@ -177,6 +177,28 @@ void PianoKeyboardController::onNotationChanged()
             m_playingKeys.clear();
             updateNotesKeys(notes);
         }, Asyncable::Mode::SetReplace /* FIXME */);
+
+        //! NOTE Live MIDI input (including realtime recording) lights the keyboard immediately.
+        //! notesReceived() above only fires for written notes and maps them to KeyState::Selected.
+        notation->midiInput()->liveNotesChanged().onReceive(this, [this](const std::vector<INotationMidiInput::LiveNote>& notes) {
+            if (notes.empty()) {
+                return;
+            }
+
+            bool changed = false;
+            for (const INotationMidiInput::LiveNote& note : notes) {
+                const piano_key_t key = static_cast<piano_key_t>(note.pitch);
+                if (note.on) {
+                    changed = m_playingKeys.insert(key).second || changed;
+                } else {
+                    changed = m_playingKeys.erase(key) > 0 || changed;
+                }
+            }
+
+            if (changed) {
+                m_keyStatesChanged.notify();
+            }
+        }, Asyncable::Mode::SetReplace);
     }
 }
 
