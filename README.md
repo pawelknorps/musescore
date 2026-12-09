@@ -2,6 +2,8 @@
 
 An experimental fork of **MuseScore Studio 4.7** introducing true **real-time MIDI recording** directly onto the score with intelligent post-recording quantization, polyphonic voice separation, drumkit voicing, and swing-to-straight notation conversion.
 
+📖 **[What is in this fork (features, build, attribution, licence)](./FORK-README.md)** · changes: [`CHANGELOG.md`](./CHANGELOG.md)
+
 🔗 **Download pre-built binaries (Linux AppImage, Windows `.exe`, macOS `.dmg`):**  
 👉 [Latest Releases (`v4.7.8-realtime-stable`)](https://github.com)
 
