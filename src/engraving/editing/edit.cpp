@@ -1429,6 +1429,27 @@ bool Score::rewriteMeasures(Measure* fm, const Fraction& ns, staff_idx_t staffId
 }
 
 //---------------------------------------------------------
+//   applyTimeSigProperties
+//    Each property changes one field, so recording order does not
+//    matter. Strings are emptied for symbol types so that replacing
+//    an existing time signature leaves no hidden text.
+//---------------------------------------------------------
+
+static void applyTimeSigProperties(TimeSig* target, const TimeSig* source)
+{
+    const bool normal = source->timeSigType() == TimeSigType::NORMAL;
+    target->undoChangeProperty(Pid::SHOW_COURTESY, source->showCourtesySig());
+    target->undoChangeProperty(Pid::TIMESIG, source->sig());
+    target->undoChangeProperty(Pid::TIMESIG_TYPE, static_cast<int>(source->timeSigType()));
+    target->undoChangeProperty(Pid::NUMERATOR_STRING, normal ? source->numeratorString() : String());
+    target->undoChangeProperty(Pid::DENOMINATOR_STRING, normal ? source->denominatorString() : String());
+    target->undoChangeProperty(Pid::TIMESIG_STRETCH, source->stretch());
+    target->undoChangeProperty(Pid::GROUP_NODES, source->groups().nodes());
+    target->setSelected(false);
+    target->setDropTarget(false);
+}
+
+//---------------------------------------------------------
 //   cmdAddTimeSig
 //
 //    Add or change time signature at measure in response
@@ -1519,15 +1540,7 @@ void Score::cmdAddTimeSig(Measure* fm, staff_idx_t staffIdx, TimeSig* ts, bool l
                 if (!nsig) {
                     continue;
                 }
-                nsig->undoChangeProperty(Pid::SHOW_COURTESY, ts->showCourtesySig());
-                nsig->undoChangeProperty(Pid::TIMESIG, ts->sig());
-                nsig->undoChangeProperty(Pid::TIMESIG_TYPE, int(ts->timeSigType()));
-                nsig->undoChangeProperty(Pid::NUMERATOR_STRING, ts->numeratorString());
-                nsig->undoChangeProperty(Pid::DENOMINATOR_STRING, ts->denominatorString());
-                nsig->undoChangeProperty(Pid::TIMESIG_STRETCH, ts->stretch());
-                nsig->undoChangeProperty(Pid::GROUP_NODES, ts->groups().nodes());
-                nsig->setSelected(false);
-                nsig->setDropTarget(false);
+                applyTimeSigProperties(nsig, ts);
             }
         }
     } else {
@@ -1596,18 +1609,7 @@ void Score::cmdAddTimeSig(Measure* fm, staff_idx_t staffIdx, TimeSig* ts, bool l
                         }
                     }
                 } else {
-                    nsig->undoChangeProperty(Pid::SHOW_COURTESY, ts->showCourtesySig());
-                    nsig->undoChangeProperty(Pid::TIMESIG_TYPE, int(ts->timeSigType()));
-                    nsig->undoChangeProperty(Pid::TIMESIG, ts->sig());
-                    nsig->undoChangeProperty(Pid::NUMERATOR_STRING, ts->numeratorString());
-                    nsig->undoChangeProperty(Pid::DENOMINATOR_STRING, ts->denominatorString());
-
-                    // HACK do it twice to accommodate undo
-                    nsig->undoChangeProperty(Pid::TIMESIG_TYPE, int(ts->timeSigType()));
-                    nsig->undoChangeProperty(Pid::TIMESIG_STRETCH, ts->stretch());
-                    nsig->undoChangeProperty(Pid::GROUP_NODES, ts->groups().nodes());
-                    nsig->setSelected(false);
-                    nsig->setDropTarget(false);                 // DEBUG
+                    applyTimeSigProperties(nsig, ts);
                 }
 
                 if (score->isMaster()) {
@@ -4690,13 +4692,28 @@ void Score::cmdDeleteTuplet(Tuplet* tuplet, bool replaceWithRest)
 void Score::nextInputPos(const ChordRest* cr, bool doSelect)
 {
     ChordRest* ncr = nextChordRest(cr);
-    if ((!ncr) && (m_is.track() % VOICES)) {
+    Segment* target = ncr ? ncr->segment() : nullptr;
+
+    // Empty measures in voices 2-4 have no rests, so nextChordRest may skip several measures.
+    // Stop at the start of the next measure instead, as normal note entry does
+    // (InputState::nextInputPos), except in re-pitch mode, which moves to the next chord.
+    if (ncr && cr->voice() != 0 && !cr->isGrace() && !m_is.usingNoteEntryMethod(NoteEntryMethod::REPITCH)) {
+        Measure* next = cr->measure()->nextMeasure();
+        Segment* nextStart = next ? next->first(SegmentType::ChordRest) : nullptr;
+        if (nextStart && ncr->tick() > nextStart->tick()) {
+            target = nextStart;
+            ncr = nullptr;
+        }
+    }
+
+    if (!target && (m_is.track() % VOICES)) {
         Segment* s = tick2segment(cr->endTick(), false, SegmentType::ChordRest);
         ncr = s ? toChordRest(s->element(cr->staffIdx() * VOICES)) : nullptr;
+        target = ncr ? ncr->segment() : nullptr;
     }
-    if (ncr) {
-        m_is.setSegment(ncr->segment());
-        if (doSelect) {
+    if (target) {
+        m_is.setSegment(target);
+        if (doSelect && ncr) {
             select(ncr, SelectType::SINGLE, 0);
         }
         for (MuseScoreView* v : m_viewer) {
@@ -5730,6 +5747,29 @@ void Score::undoUpdatePlayCountText(Measure* m)
     }
 }
 
+// Layout forces the end barline of a repeat-end measure to END_REPEAT outside the undo stack.
+// Record that change here so undo restores the previous barline (#35533).
+static void undoSetEndRepeatBarLines(Measure* measure)
+{
+    if (measure->repeatEnd()) {
+        return;
+    }
+    Segment* segment = measure->findSegmentR(SegmentType::EndBarLine, measure->ticks());
+    if (!segment) {
+        return;
+    }
+    for (EngravingItem* e : segment->elist()) {
+        if (!e || !e->isBarLine() || e->generated()
+            || toBarLine(e)->barLineType() == BarLineType::END_REPEAT) {
+            continue;
+        }
+        Score* score = e->score();
+        score->undo(new ChangeProperty(e, Pid::BARLINE_TYPE, PropertyValue::fromValue(BarLineType::END_REPEAT),
+                                       PropertyFlags::NOSTYLE));
+        score->undo(new ChangeProperty(e, Pid::GENERATED, true, PropertyFlags::NOSTYLE));
+    }
+}
+
 void Score::undoChangeBarLineType(BarLine* bl, BarLineType barType, bool allStaves, bool replace)
 {
     if (barType == bl->barLineType()) {
@@ -5920,25 +5960,7 @@ void Score::undoChangeBarLineType(BarLine* bl, BarLineType barType, bool allStav
         }
     }
     break;
-    case BarLineType::END_REPEAT: {
-        for (size_t staffIdx = 0; staffIdx < m2->score()->nstaves(); ++staffIdx) {
-            if (m2->isMeasureRepeatGroupWithNextM(staffIdx)) {
-                MScore::setError(MsError::CANNOT_SPLIT_MEASURE_REPEAT);
-                return;
-            }
-        }
-        for (Score* lscore : m2->score()->scoreList()) {
-            Measure* lmeasure = lscore->tick2measure(m2->tick());
-            if (lmeasure) {
-                lmeasure->undoChangeProperty(Pid::REPEAT_END, true);
-                lmeasure = lmeasure->nextMeasure();
-                if (lmeasure && replace) {
-                    lmeasure->undoChangeProperty(Pid::REPEAT_START, false);
-                }
-            }
-        }
-    }
-    break;
+    case BarLineType::END_REPEAT:
     case BarLineType::END_START_REPEAT: {
         for (size_t staffIdx = 0; staffIdx < m2->score()->nstaves(); ++staffIdx) {
             if (m2->isMeasureRepeatGroupWithNextM(staffIdx)) {
@@ -5946,14 +5968,17 @@ void Score::undoChangeBarLineType(BarLine* bl, BarLineType barType, bool allStav
                 return;
             }
         }
+        const bool startRepeat = barType == BarLineType::END_START_REPEAT;
         for (Score* lscore : m2->score()->scoreList()) {
             Measure* lmeasure = lscore->tick2measure(m2->tick());
-            if (lmeasure) {
-                lmeasure->undoChangeProperty(Pid::REPEAT_END, true);
-                lmeasure = lmeasure->nextMeasure();
-                if (lmeasure) {
-                    lmeasure->undoChangeProperty(Pid::REPEAT_START, true);
-                }
+            if (!lmeasure) {
+                continue;
+            }
+            undoSetEndRepeatBarLines(lmeasure);
+            lmeasure->undoChangeProperty(Pid::REPEAT_END, true);
+            Measure* next = lmeasure->nextMeasure();
+            if (next && (startRepeat || replace)) {
+                next->undoChangeProperty(Pid::REPEAT_START, startRepeat);
             }
         }
     }
