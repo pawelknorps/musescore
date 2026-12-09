@@ -30,6 +30,10 @@
 #include "internal/instrumentsrepository.h"
 #include "internal/engravingfontscontroller.h"
 
+#ifdef MUE_BUILD_BRIDGE_SERVER
+#include "internal/bridgeserver.h"
+#endif
+
 #include "diagnostics/idiagnosticspathsregister.h"
 
 using namespace mu::notation;
@@ -65,7 +69,7 @@ void NotationModule::resolveImports()
     }
 }
 
-void NotationModule::onInit(const IApplication::RunMode&)
+void NotationModule::onInit(const IApplication::RunMode& mode)
 {
     m_configuration->init();
     m_instrumentsRepository->init();
@@ -87,4 +91,23 @@ void NotationModule::onInit(const IApplication::RunMode&)
             pr->reg("user instruments folder", userInstrumentsPath);
         }
     }
+
+#ifdef MUE_BUILD_BRIDGE_SERVER
+    //! NOTE The bridge needs both the playback controller and, per score, the notation MIDI input.
+    //! The module is the first place where the global context (current notation) exists.
+    if (mode == IApplication::RunMode::GuiApp) {
+        m_bridgeServer = std::make_shared<BridgeServer>(iocContext());
+        m_bridgeServer->init();
+    }
+#endif
+}
+
+void NotationModule::onDeinit()
+{
+#ifdef MUE_BUILD_BRIDGE_SERVER
+    if (m_bridgeServer) {
+        m_bridgeServer->deinit();
+        m_bridgeServer.reset();
+    }
+#endif
 }

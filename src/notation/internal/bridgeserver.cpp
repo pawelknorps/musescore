@@ -1,0 +1,460 @@
+/*
+ * SPDX-License-Identifier: GPL-3.0-only
+ * MuseScore-Studio-CLA-applies
+ *
+ * MuseScore Studio
+ * Music Composition & Notation
+ *
+ * Copyright (C) 2026 MuseScore Limited and others
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License version 3 as
+ * published by the Free Software Foundation.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+#include "bridgeserver.h"
+
+#include <algorithm>
+#include <cmath>
+
+#include <QCoreApplication>
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonValue>
+#include <QRandomGenerator>
+#include <QUrl>
+#include <QVariantMap>
+
+#include "network/api/websocketserverapi.h"
+#include "log.h"
+
+#include "bridgescorewriter.h"
+#include "bridgestatepublisher.h"
+
+#include "notation/imasternotation.h"
+#include "notation/inotationplayback.h"
+#include "notation/inotationelements.h"
+
+#include "engraving/dom/score.h"
+#include "engraving/dom/segment.h"
+#include "engraving/types/fraction.h"
+#include "engraving/dom/part.h"
+#include "engraving/dom/staff.h"
+
+using namespace mu::notation;
+using namespace mu::engraving;
+
+static constexpr int DEFAULT_PORT = 8766;
+static constexpr int SCORE_CHUNK_SIZE = 50000;
+
+static QString generateToken()
+{
+    QByteArray bytes(32, 0);
+    for (char& b : bytes) {
+        b = static_cast<char>(QRandomGenerator::global()->generate() & 0xff);
+    }
+    return QString::fromLatin1(bytes.toHex());
+}
+
+static QString jsonString(const QJsonValue& value)
+{
+    return value.toString();
+}
+
+BridgeServer::BridgeServer(const muse::modularity::ContextPtr& iocCtx)
+    : muse::Contextable(iocCtx)
+{
+}
+
+BridgeServer::~BridgeServer()
+{
+    deinit();
+}
+
+void BridgeServer::init()
+{
+    const QString envPort = qEnvironmentVariable("MUSESCORE_BRIDGE_PORT");
+    if (!envPort.isEmpty()) {
+        m_port = envPort.toInt();
+    }
+
+    loadToken();
+
+    m_apiEngine = std::make_unique<muse::api::JsApiEngine>(&m_jsEngine, iocContext());
+    m_server = std::make_unique<muse::network::api::WebSocketServerApi>(m_apiEngine.get());
+    m_server->listen(m_port, [this](int clientId) { onNewConnection(clientId); });
+
+    if (!m_server->isListening()) {
+        LOGE() << "bridge: failed to listen on 127.0.0.1:" << m_port;
+        return;
+    }
+
+    LOGI() << "bridge: listening on 127.0.0.1:" << m_server->port() << ", token file: " << m_tokenFile;
+
+    m_statePublisher = std::make_unique<BridgeStatePublisher>(iocContext(), [this](const QJsonObject& obj) {
+        broadcast(obj);
+    });
+    m_statePublisher->start();
+
+    globalContext()->currentNotationChanged().onNotify(this, [this]() { bindNotation(); });
+    bindNotation();
+}
+
+void BridgeServer::deinit()
+{
+    m_server.reset();
+    m_statePublisher.reset();
+    m_apiEngine.reset();
+}
+
+bool BridgeServer::isListening() const
+{
+    return m_server && m_server->isListening();
+}
+
+int BridgeServer::port() const
+{
+    return m_server ? m_server->port() : m_port;
+}
+
+void BridgeServer::loadToken()
+{
+    const QString envToken = qEnvironmentVariable("MUSESCORE_BRIDGE_TOKEN");
+    const QString envFile = qEnvironmentVariable("MUSESCORE_BRIDGE_TOKEN_FILE");
+
+    m_tokenFile = envFile.isEmpty()
+                  ? (globalConfiguration()->appConfigPath() + "/bridge-token").toQString()
+                  : envFile;
+    m_token = envToken.isEmpty() ? generateToken() : envToken;
+
+    QFile file(m_tokenFile);
+    if (!file.open(QFile::WriteOnly | QFile::Truncate)) {
+        LOGE() << "bridge: cannot write token file: " << m_tokenFile;
+        return;
+    }
+    file.write(m_token.toLatin1());
+    file.close();
+    QFile::setPermissions(m_tokenFile, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+}
+
+void BridgeServer::bindNotation()
+{
+    const INotationPtr notation = globalContext()->currentNotation();
+    if (notation == m_notation) {
+        return;
+    }
+    m_notation = notation;
+
+    if (!notation) {
+        return;
+    }
+
+    notation->midiInput()->liveNotesChanged().onReceive(this,
+                                                        [this](const std::vector<INotationMidiInput::LiveNote>& notes) {
+        for (const INotationMidiInput::LiveNote& note : notes) {
+            broadcast(QJsonObject {
+                { "type", "liveNote" },
+                { "pitch", note.pitch },
+                { "velocity", note.velocity },
+                { "on", note.on },
+                { "trackId", static_cast<qint64>(note.trackId) },
+            });
+        }
+    });
+}
+
+void BridgeServer::onNewConnection(int clientId)
+{
+    LOGI() << "bridge: client connected: " << clientId << ", origin: " << m_server->origin(clientId);
+}
+
+void BridgeServer::onMessage(int clientId, const QString& message)
+{
+    QJsonParseError error;
+    const QJsonDocument doc = QJsonDocument::fromJson(message.toUtf8(), &error);
+    if (error.error != QJsonParseError::NoError || !doc.isObject()) {
+        sendError(clientId, QJsonObject(), "bad_json", "message is not a JSON object");
+        return;
+    }
+
+    const QJsonObject request = doc.object();
+    const QString type = request.value("type").toString();
+
+    if (m_authenticated.find(clientId) == m_authenticated.end()) {
+        if (type != "hello") {
+            sendError(clientId, request, "unauthorized", "hello with a token is required first");
+            return;
+        }
+
+        if (!originAllowed(m_server->origin(clientId))) {
+            sendError(clientId, request, "forbidden_origin", "origin not allowed");
+            m_server->close(clientId);
+            return;
+        }
+
+        if (jsonString(request.value("token")) != m_token) {
+            sendError(clientId, request, "invalid_token", "token mismatch");
+            m_server->close(clientId);
+            return;
+        }
+
+        handleHello(clientId, request);
+        return;
+    }
+
+    if (type == "hello") {
+        handleHello(clientId, request);
+    } else if (type == "score.get") {
+        sendScore(clientId, request);
+    } else if (type == "transport.play") {
+        dispatcher()->dispatch("play-start");
+    } else if (type == "transport.stop") {
+        dispatcher()->dispatch("stop");
+    } else if (type == "transport.seek") {
+        handleSeek(clientId, request);
+    } else if (type == "transport.loop") {
+        handleLoop(clientId, request);
+    } else if (type == "transport.speed") {
+        const double multiplier = std::clamp(request.value("multiplier").toDouble(1.0), 0.1, 3.0);
+        dispatcher()->dispatch("playback-set-tempo-multiplier", muse::actions::ActionData::make_arg1<double>(multiplier));
+    } else if (type == "mixer.set") {
+        handleMixer(clientId, request);
+    } else if (type == "metronome.set") {
+        handleMetronome(clientId, request);
+    }
+    //! NOTE Unknown types are ignored, not fatal (BRIDGE-PROTOCOL.md)
+}
+
+void BridgeServer::handleHello(int clientId, const QJsonObject& request)
+{
+    if (m_authenticated.find(clientId) == m_authenticated.end()) {
+        m_authenticated.insert(clientId);
+        m_server->onMessage(clientId, [this](int id, const QString& message) { onMessage(id, message); });
+    }
+
+    QJsonObject reply {
+        { "type", "hello" },
+        { "app", "MuseScore Studio" },
+        { "version", QCoreApplication::applicationVersion() },
+        { "protocol", "0" },
+    };
+    echoId(request, reply);
+    sendJson(clientId, reply);
+
+    sendScore(clientId, request);
+}
+
+void BridgeServer::handleSeek(int clientId, const QJsonObject& request)
+{
+    const INotationPtr notation = globalContext()->currentNotation();
+    if (!notation || !notation->masterNotation()->playback()) {
+        sendError(clientId, request, "no_score", "no score is open");
+        return;
+    }
+
+    const double totalMs = playbackController()->totalPlayTime() * 1000.0;
+    const double requestedMs = request.value("ms").toDouble();
+    const double clampedMs = std::clamp(requestedMs, 0.0, totalMs);
+
+    const INotationPlaybackPtr playback = notation->masterNotation()->playback();
+    const muse::midi::tick_t tick = playback->secToPlayedTick(clampedMs / 1000.0);
+
+    Score* score = notation->elements()->msScore();
+    Segment* segment = score ? score->tick2segmentMM(Fraction::fromTicks(tick), true, SegmentType::ChordRest) : nullptr;
+    EngravingItem* element = nullptr;
+    if (segment) {
+        for (track_idx_t t = 0; t < score->ntracks(); ++t) {
+            if (segment->element(t)) {
+                element = segment->element(t);
+                break;
+            }
+        }
+    }
+
+    if (element) {
+        playbackController()->seekElement(element, true);
+    } else {
+        const MeasureBeat mb = playback->beat(tick);
+        playbackController()->seekBeat(mb.measureIndex, std::max(0, static_cast<int>(mb.beat)), true);
+    }
+
+    QJsonObject position = m_statePublisher->positionJson(clampedMs / 1000.0, tick);
+    echoId(request, position);
+    sendJson(clientId, position);
+}
+
+void BridgeServer::handleLoop(int clientId, const QJsonObject& request)
+{
+    const INotationPtr notation = globalContext()->currentNotation();
+    if (!notation || !notation->masterNotation()->playback()) {
+        sendError(clientId, request, "no_score", "no score is open");
+        return;
+    }
+
+    const INotationPlaybackPtr playback = notation->masterNotation()->playback();
+    const QJsonValue from = request.value("fromMs");
+    const QJsonValue to = request.value("toMs");
+
+    if (from.isNull() || to.isNull()) {
+        //! NOTE No pause message in the protocol: clearing the loop must not start playback
+        dispatcher()->dispatch("loop-off");
+    } else {
+        const double totalMs = playbackController()->totalPlayTime() * 1000.0;
+        const double fromMs = std::clamp(from.toDouble(), 0.0, totalMs);
+        const double toMs = std::clamp(to.toDouble(), 0.0, totalMs);
+        playback->addLoopBoundary(LoopBoundaryType::LoopIn, playback->secToPlayedTick(fromMs / 1000.0));
+        playback->addLoopBoundary(LoopBoundaryType::LoopOut, playback->secToPlayedTick(toMs / 1000.0));
+        playback->setLoopBoundariesEnabled(true);
+    }
+
+    broadcast(m_statePublisher->transportJson());
+}
+
+void BridgeServer::handleMixer(int clientId, const QJsonObject& request)
+{
+    const INotationPtr notation = globalContext()->currentNotation();
+    if (!notation || !notation->elements() || !notation->elements()->msScore()) {
+        sendError(clientId, request, "no_score", "no score is open");
+        return;
+    }
+
+    Score* score = notation->elements()->msScore();
+    const QJsonValue trackIdValue = request.value("trackId");
+    const uint64_t wanted = static_cast<uint64_t>(
+        trackIdValue.isString() ? trackIdValue.toString().toULongLong() : static_cast<qint64>(trackIdValue.toDouble()));
+
+    int staffIdx = -1;
+    for (staff_idx_t i = 0; i < score->nstaves(); ++i) {
+        const Part* part = score->staff(i)->part();
+        if (part && part->id().toUint64() == wanted) {
+            staffIdx = static_cast<int>(i);
+            break;
+        }
+    }
+    if (staffIdx < 0) {
+        sendError(clientId, request, "unknown_track", "no staff for trackId");
+        return;
+    }
+
+    QVariantMap mix;
+    mix.insert("staff", staffIdx);
+    if (request.contains("mute")) {
+        mix.insert("mute", request.value("mute").toBool());
+    }
+    if (request.contains("solo")) {
+        mix.insert("solo", request.value("solo").toBool());
+    }
+    if (request.contains("volume")) {
+        const double volume = std::clamp(request.value("volume").toDouble(1.0), 0.0, 1.0);
+        const double db = volume <= 0.001 ? -60.0 : 20.0 * std::log10(volume);
+        mix.insert("volumeDb", std::clamp(db, -60.0, 12.0));
+    }
+
+    dispatcher()->dispatch("playback-set-instrument-mix", muse::actions::ActionData::make_arg1<QVariantMap>(mix));
+}
+
+void BridgeServer::handleMetronome(int clientId, const QJsonObject& request)
+{
+    Q_UNUSED(clientId);
+    const bool enabled = request.value("enabled").toBool();
+    if (playbackController()->actionChecked("metronome") != enabled) {
+        dispatcher()->dispatch("metronome");
+    }
+}
+
+void BridgeServer::sendScore(int clientId, const QJsonObject& request)
+{
+    const INotationPtr notation = globalContext()->currentNotation();
+    if (!notation) {
+        sendError(clientId, request, "no_score", "no score is open");
+        return;
+    }
+
+    const BridgeScoreWriter::Dump dump = BridgeScoreWriter::write(notation);
+    const int total = static_cast<int>(dump.notes.size());
+    const int chunks = std::max(1, (total + SCORE_CHUNK_SIZE - 1) / SCORE_CHUNK_SIZE);
+
+    for (int chunk = 0; chunk < chunks; ++chunk) {
+        QJsonObject envelope {
+            { "type", "score" },
+            { "division", dump.division },
+            { "tempoMap", dump.tempoMap },
+            { "measures", dump.measures },
+            { "tracks", dump.tracks },
+        };
+
+        const int from = chunk * SCORE_CHUNK_SIZE;
+        const int to = std::min(total, from + SCORE_CHUNK_SIZE);
+        QJsonArray notes;
+        for (int i = from; i < to; ++i) {
+            notes.append(dump.notes.at(i));
+        }
+        envelope.insert("notes", notes);
+
+        if (chunks > 1) {
+            envelope.insert("chunk", chunk);
+            envelope.insert("chunks", chunks);
+            envelope.insert("totalNotes", total);
+        }
+
+        echoId(request, envelope);
+        sendJson(clientId, envelope);
+    }
+}
+
+void BridgeServer::sendJson(int clientId, const QJsonObject& obj)
+{
+    if (!m_server) {
+        return;
+    }
+    m_server->send(clientId, QString::fromUtf8(QJsonDocument(obj).toJson(QJsonDocument::Compact)));
+}
+
+void BridgeServer::broadcast(const QJsonObject& obj)
+{
+    if (!m_server || m_authenticated.empty()) {
+        return;
+    }
+    const QString json = QString::fromUtf8(QJsonDocument(obj).toJson(QJsonDocument::Compact));
+    for (int clientId : m_authenticated) {
+        m_server->send(clientId, json);
+    }
+}
+
+void BridgeServer::sendError(int clientId, const QJsonObject& request, const QString& code, const QString& message)
+{
+    QJsonObject reply {
+        { "type", "error" },
+        { "code", code },
+        { "message", message },
+    };
+    echoId(request, reply);
+    sendJson(clientId, reply);
+}
+
+void BridgeServer::echoId(const QJsonObject& request, QJsonObject& reply)
+{
+    if (request.contains("id")) {
+        reply.insert("id", request.value("id"));
+    }
+}
+
+bool BridgeServer::originAllowed(const QString& origin)
+{
+    //! NOTE Native clients send no Origin; browsers send one. Only local pages are accepted.
+    if (origin.isEmpty() || origin == "null") {
+        return true;
+    }
+
+    const QUrl url(origin);
+    const QString host = url.host();
+    return host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "[::1]";
+}

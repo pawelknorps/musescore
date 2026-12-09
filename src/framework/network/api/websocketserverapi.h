@@ -21,6 +21,8 @@
  */
 #pragma once
 
+#include <functional>
+
 #include "global/api/apiobject.h"
 
 class QWebSocket;
@@ -30,12 +32,23 @@ class WebSocketServerApi : public muse::api::ApiObject
 {
     Q_OBJECT
 public:
+    using ConnectCallback = std::function<void(int id)>;
+    using MessageCallback = std::function<void(int id, const QString& message)>;
+
     WebSocketServerApi(muse::api::IApiEngine* e);
     ~WebSocketServerApi();
 
     Q_INVOKABLE void listen(int port, QJSValue onNewConnected /* void(int id)*/);
     Q_INVOKABLE void onMessage(int id, QJSValue onMessage);
     Q_INVOKABLE void send(int id, const QString& msg);
+
+    //! NOTE C++ callbacks, for in-tree servers (the bridge) that have no QML engine
+    void listen(int port, ConnectCallback onNewConnected);
+    void onMessage(int id, MessageCallback onMessage);
+    QString origin(int id) const;
+    bool isListening() const;
+    int port() const;
+    void close(int id);
 
 private slots:
     void onNewConnection();
@@ -47,8 +60,11 @@ private:
         QJSValue onMessage;
     };
 
+    void doListen(int port);
+
     QWebSocketServer* m_server = nullptr;
     QJSValue m_onNewConnected;
+    ConnectCallback m_onNewConnectedCpp;
     std::map<int /*id*/, SocketData> m_clients;
 };
 }

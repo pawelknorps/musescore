@@ -125,8 +125,12 @@ endif()
 
 if(MUSE_MODULE_NETWORK_WEBSOCKET AND TARGET muse::network)
     target_sources(notation PRIVATE
+        internal/bridgeserver.cpp
+        internal/bridgeserver.h
         internal/bridgescorewriter.cpp
         internal/bridgescorewriter.h
+        internal/bridgestatepublisher.cpp
+        internal/bridgestatepublisher.h
     )
     target_link_libraries(notation PRIVATE muse::network)
     target_compile_definitions(notation PRIVATE MUE_BUILD_BRIDGE_SERVER)

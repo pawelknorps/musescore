@@ -56,6 +56,22 @@ void WebSocketServerApi::listen(int port, QJSValue onNewConnected)
 
     m_onNewConnected = onNewConnected;
 
+    doListen(port);
+}
+
+void WebSocketServerApi::listen(int port, ConnectCallback onNewConnected)
+{
+    if (port < 0) {
+        port = 8766;
+    }
+
+    m_onNewConnectedCpp = onNewConnected;
+
+    doListen(port);
+}
+
+void WebSocketServerApi::doListen(int port)
+{
     if (m_server->isListening()) {
         //! NOTE Listening again (e.g. a plugin was restarted) hands the server to the new caller.
         //! The connections made so far would still deliver their messages to the previous caller,
@@ -106,6 +122,10 @@ void WebSocketServerApi::onNewConnection()
     });
 
     m_onNewConnected.call({ id });
+
+    if (m_onNewConnectedCpp) {
+        m_onNewConnectedCpp(id);
+    }
 }
 
 void WebSocketServerApi::onMessage(int id, QJSValue onMessage)
@@ -140,4 +160,45 @@ void WebSocketServerApi::send(int id, const QString& msg)
         return;
     }
     it->second.socket->sendTextMessage(msg);
+}
+
+void WebSocketServerApi::onMessage(int id, MessageCallback onMessage)
+{
+    auto it = m_clients.find(id);
+    IF_ASSERT_FAILED(it != m_clients.end()) {
+        return;
+    }
+
+    const QWebSocket* socket = it->second.socket;
+    QObject::connect(socket, &QWebSocket::textMessageReceived, this, [onMessage, id](const QString& message) {
+        onMessage(id, message);
+    });
+}
+
+QString WebSocketServerApi::origin(int id) const
+{
+    auto it = m_clients.find(id);
+    if (it == m_clients.end() || !it->second.socket) {
+        return {};
+    }
+    return it->second.socket->origin();
+}
+
+bool WebSocketServerApi::isListening() const
+{
+    return m_server->isListening();
+}
+
+int WebSocketServerApi::port() const
+{
+    return m_server->serverPort();
+}
+
+void WebSocketServerApi::close(int id)
+{
+    auto it = m_clients.find(id);
+    if (it == m_clients.end() || !it->second.socket) {
+        return;
+    }
+    it->second.socket->close(QWebSocketProtocol::CloseCodePolicyViolated, "unauthorized");
 }
