@@ -1,0 +1,149 @@
+name: 'CI: build'
+
+# Fork CI: builds the MuseScoreStudio app on our two primary targets.
+#
+# Qt strategy: jurplel/install-qt-action for BOTH runners.
+#   - The fork requires Qt 6.11. ubuntu-22.04's distro packages ship Qt 5.15/6.2,
+#     so the distro Qt cannot be used on Linux; mixing a distro Qt on Linux with an
+#     aqt Qt on macOS would also give us two different Qt patch levels and two sets
+#     of build bugs. One source (aqt) = reproducible on both platforms.
+#   - The action sets CMAKE_PREFIX_PATH/Qt6_DIR for us, so no install prefix juggling.
+#   - QWebSockets is a separate Qt module, installed explicitly below because
+#     MUSE_MODULE_NETWORK_WEBSOCKET=ON needs it.
+
+on:
+  push:
+    branches: [ci/build, fork/experimental]
+  pull_request:
+    paths:
+      - '.github/workflows/build.yml'
+      - 'CMakeLists.txt'
+      - 'src/**'
+      - 'muse/**'
+      - 'thirdparty/**'
+  workflow_dispatch:
+
+concurrency:
+  group: ci-build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  QT_VERSION: '6.11.0'
+  BUILD_DIR: build/ci
+
+jobs:
+  build:
+    name: build (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    # MuseScore is a big C++/Qt codebase: 60-90 min cold on a 3-4 core runner,
+    # longer when ccache and the build dir are both cold. 180 is the safety net.
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macos-arm64
+            os: macos-14          # Apple Silicon, arm64
+          - name: linux-x86_64
+            os: ubuntu-22.04      # x86_64
+    steps:
+      - name: Checkout (with submodules)
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Record thirdparty/link SHA
+        # Used in the build-dir cache key so a Link bump invalidates the cache.
+        run: |
+          LINK_SHA="$(git ls-tree HEAD thirdparty/link | awk '{print $3}')"
+          if [ -z "$LINK_SHA" ]; then
+            echo "::error::thirdparty/link submodule entry missing"
+            exit 1
+          fi
+          echo "LINK_SHA=$LINK_SHA" >> "$GITHUB_ENV"
+          echo "thirdparty/link = $LINK_SHA"
+
+      - name: Verify Link submodule is initialised
+        run: |
+          test -f thirdparty/link/CMakeLists.txt || {
+            echo "::error::thirdparty/link is not initialised; submodules: recursive did not populate it"
+            exit 1
+          }
+
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ninja-build ccache \
+            libasound2-dev libpulse-dev libjack-jackd2-dev \
+            libsndfile1-dev libssl-dev portaudio19-dev \
+            libfontconfig1-dev libfreetype6-dev \
+            libx11-dev libxcomposite-dev libxcursor-dev libxdamage-dev \
+            libxext-dev libxfixes-dev libxi-dev libxrandr-dev libxrender-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev \
+            libegl1-mesa-dev libgl1-mesa-dev libvulkan-dev
+
+      - name: Install macOS build dependencies
+        if: runner.os == 'macOS'
+        run: brew install ninja ccache
+
+      - name: Install Qt ${{ env.QT_VERSION }}
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          modules: 'qtwebsockets qtshadertools qt5compat'
+          cache: true
+
+      - name: ccache
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: ${{ matrix.name }}
+          max-size: 2G
+
+      - name: Cache CMake build directory
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.BUILD_DIR }}
+          key: ${{ matrix.name }}-cmake-${{ env.LINK_SHA }}-${{ hashFiles('CMakeLists.txt') }}
+          restore-keys: |
+            ${{ matrix.name }}-cmake-${{ env.LINK_SHA }}-
+            ${{ matrix.name }}-cmake-
+
+      - name: Configure
+        run: |
+          cmake -S . -B "$BUILD_DIR" -G Ninja \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DMUSE_MODULE_NETWORK_WEBSOCKET=ON \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+
+      - name: Build MuseScoreStudio
+        run: cmake --build "$BUILD_DIR" --target MuseScoreStudio --parallel
+
+      - name: Package artifact (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          ditto -c -k --keepParent "$BUILD_DIR/src/app/mscore.app" MuseScoreStudio-macos-arm64.zip
+
+      - name: Package artifact (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          BIN="$(find "$BUILD_DIR/src/app" -maxdepth 1 -type f -perm -u+x -name 'mscore*' | head -n1)"
+          if [ -z "$BIN" ]; then
+            echo "::error::MuseScoreStudio binary not found under $BUILD_DIR/src/app"
+            ls -la "$BUILD_DIR/src/app"
+            exit 1
+          fi
+          echo "Packaging $BIN"
+          tar -czf MuseScoreStudio-linux-x86_64.tar.gz -C "$(dirname "$BIN")" "$(basename "$BIN")"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MuseScoreStudio-${{ matrix.name }}
+          path: |
+            MuseScoreStudio-macos-arm64.zip
+            MuseScoreStudio-linux-x86_64.tar.gz
+          if-no-files-found: error
+          retention-days: 7

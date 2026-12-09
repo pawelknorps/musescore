@@ -1,0 +1,71 @@
+name: 'CI: PR intake'
+
+# Every PR into the fork must state where the change came from, so we can audit
+# upstream synchronisation later. Convention: at least one commit in the PR must
+# contain an `Upstream-PR:` or `Source:` trailer, see docs/fork/UPSTREAM-INTAKE.md.
+#
+# Escape hatch: apply the `ci:skip-trailer` label (e.g. CI-only or docs-only PRs).
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited, labeled, unlabeled]
+
+concurrency:
+  group: ci-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  trailer-check:
+    name: trailer check
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout (full history)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 'Require Upstream-PR: or Source: trailer'
+        if: ${{ !contains(github.event.pull_request.labels.*.name, 'ci:skip-trailer') }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          BASE='${{ github.event.pull_request.base.sha }}'
+          HEAD='${{ github.event.pull_request.head.sha }}'
+
+          echo "Checking commits in $BASE..$HEAD"
+          FOUND=""
+          COMMIT_COUNT=0
+          while IFS= read -r sha; do
+            [ -n "$sha" ] || continue
+            COMMIT_COUNT=$((COMMIT_COUNT + 1))
+            MSG="$(git log -1 --format=%B "$sha")"
+            if printf '%s\n' "$MSG" | grep -Eq '^(Upstream-PR|Source):[[:space:]]*[^[:space:]]'; then
+              FOUND="$sha"
+              break
+            fi
+          done < <(git rev-list "$BASE..$HEAD")
+
+          if [ "$COMMIT_COUNT" -eq 0 ]; then
+            echo "::error::No commits found in range $BASE..$HEAD"
+            exit 1
+          fi
+
+          if [ -z "$FOUND" ]; then
+            echo "::error::No commit in this PR carries an 'Upstream-PR:' or 'Source:' trailer."
+            echo ""
+            echo "Add a trailer to at least one commit message, e.g.:"
+            echo ""
+            echo "    git commit --amend -m \"\$(git log -1 --format=%B)\" -m \"Source: https://github.com/musescore/MuseScore/pull/12345\""
+            echo ""
+            echo "Trailer forms accepted:"
+            echo "  Upstream-PR: <upstream PR URL or number>"
+            echo "  Source: <URL or short description of where this change came from>"
+            echo ""
+            echo "See docs/fork/UPSTREAM-INTAKE.md for the convention."
+            echo "Docs-only / CI-only PRs may use the 'ci:skip-trailer' label instead."
+            exit 1
+          fi
+
+          echo "Found trailer in commit $FOUND"

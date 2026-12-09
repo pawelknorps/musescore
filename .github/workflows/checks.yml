@@ -1,0 +1,101 @@
+name: 'CI: checks'
+
+# Fast feedback job: configure the tree and list the CTest suite. No compile.
+# Plus a MIDI regression harness job.
+#
+# Harness status: the out-of-tree harness lives locally at
+# /Users/pawelknorps/Code/musescore-regression-harness and currently has NO
+# public remote (git remote -v is empty). We therefore cannot clone it from CI.
+# The job below is a workflow_dispatch placeholder carrying a TODO; do not
+# enable it until a public repository URL exists.
+
+on:
+  pull_request:
+  push:
+    branches: [ci/build, fork/experimental]
+  workflow_dispatch:
+    inputs:
+      run_midi_harness:
+        description: 'Run MIDI regression harness (requires a public harness repo; see TODO)'
+        type: boolean
+        default: false
+
+concurrency:
+  group: ci-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  QT_VERSION: '6.11.0'
+  BUILD_DIR: build/ci-check
+
+jobs:
+  configure-and-list-tests:
+    name: configure + ctest -N
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout (with submodules)
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Verify Link submodule is initialised
+        run: |
+          test -f thirdparty/link/CMakeLists.txt || {
+            echo "::error::thirdparty/link is not initialised"
+            exit 1
+          }
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ninja-build \
+            libasound2-dev libpulse-dev libjack-jackd2-dev \
+            libsndfile1-dev libssl-dev portaudio19-dev \
+            libfontconfig1-dev libfreetype6-dev \
+            libx11-dev libxcomposite-dev libxcursor-dev libxdamage-dev \
+            libxext-dev libxfixes-dev libxi-dev libxrandr-dev libxrender-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev \
+            libegl1-mesa-dev libgl1-mesa-dev
+
+      - name: Install Qt ${{ env.QT_VERSION }}
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          modules: 'qtwebsockets qtshadertools qt5compat'
+          cache: true
+
+      - name: Configure (no build)
+        run: |
+          cmake -S . -B "$BUILD_DIR" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DMUSE_MODULE_NETWORK_WEBSOCKET=ON \
+            -DMUSE_ENABLE_UNIT_TESTS=ON
+
+      - name: CTest discovery sanity
+        run: |
+          ctest --test-dir "$BUILD_DIR" -N | tee ctest-list.txt
+          COUNT="$(grep -cE '^ *Test +#' ctest-list.txt || true)"
+          echo "Discovered $COUNT tests"
+          if [ "$COUNT" -eq 0 ]; then
+            echo "::warning::ctest -N found no tests (unit-test options may be off)"
+          fi
+
+  midi-regression-harness:
+    name: MIDI regression harness
+    # TODO: enable once /Users/pawelknorps/Code/musescore-regression-harness has a
+    # PUBLIC remote (currently no origin). Then replace the placeholder step with:
+    #   - actions/checkout the harness repo
+    #   - pip install -r requirements.txt
+    #   - build/package MuseScoreStudio (needs a build job or released artifact)
+    #   - ./scripts/run.sh <path-to-mscore>
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_midi_harness }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - name: Placeholder
+        run: |
+          echo "::error::MIDI regression harness is not wired up: its repository is not public."
+          echo "See TODO in .github/workflows/checks.yml"
+          exit 1
