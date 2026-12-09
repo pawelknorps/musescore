@@ -123,6 +123,15 @@ if(NOT OS_IS_WASM)
     target_compile_definitions(notation PRIVATE MUE_BUILD_ENGRAVING_FONTSCONTROLLER)
 endif()
 
+if(MUSE_MODULE_NETWORK_WEBSOCKET AND TARGET muse::network)
+    target_sources(notation PRIVATE
+        internal/bridgescorewriter.cpp
+        internal/bridgescorewriter.h
+    )
+    target_link_libraries(notation PRIVATE muse::network)
+    target_compile_definitions(notation PRIVATE MUE_BUILD_BRIDGE_SERVER)
+endif()
+
 target_link_libraries(notation PRIVATE
     muse::draw
     engraving
