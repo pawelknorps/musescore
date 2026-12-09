@@ -6,6 +6,18 @@
 - Build tree: `<source>/build/ninja` (Ninja, Release, ~7.5 GB, `compile_commands.json` present)
 - Docs worktree: `/Volumes/pawel_data/DEV2026/muse-docs` (branch `docs/fork-guide`)
 
+## Repository layout warning
+
+Verified 2026-12-09 on `fork/linkaudio`:
+
+- The compiled framework is `src/framework/` and it **is** tracked by the parent repo
+  (`git ls-files src/framework` → 5770 files).
+- `muse/` is an unreferenced legacy submodule (`.git/modules/muse_framework` exists, but
+  `git ls-files muse` → 0). `build/ninja/build.ninja` references `src/framework/audio` 3354 times and
+  `muse/framework/audio` zero times. Do not edit `muse/`; do not treat it as a source boundary.
+- Pre-flight for any lane: run `git ls-files <path>` before editing. An untracked path means stop and
+  report — edits there are invisible to the parent repo and vanish on checkout.
+
 ## Build
 
 ```bash

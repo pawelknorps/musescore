@@ -197,6 +197,16 @@ All API notes below are verified against our vendored `thirdparty/link` (`Link-4
   size_t numFrames, size_t numChannels, uint32_t sampleRate)` carries the beat position at buffer start,
   taken from session state, so peers can align audio to the beat timeline. Frames, channels and sample
   rate are per-buffer arguments, not constructor state.
+- **Beat offset is one buffer unless compensated.** Verify whether `Mixer::playbackPosition()` reads
+  pre- or post-buffer-advance and compensate either way; otherwise every `commit()` carries a beat
+  offset of one buffer (5.8–23 ms at typical sizes) and peers hear constant lag.
+- **Host timestamp from Link.** Use `link.clock().micros()`, not `steady_clock`, for the host time the
+  sink expects; a foreign clock drifts against peer timelines.
+- **Register the tap once.** Install the output tap at engine startup and gate it with
+  `std::atomic<bool>`; reassigning the `std::function` from the UI thread while the audio thread
+  invokes it is a data race, not a cheap toggle.
+- **Interleaved before `commit()`.** Confirm `outBuffer` is interleaved; planar data handed to a sink
+  expecting interleaved 16-bit frames produces noise, not silence.
 - **Header consistency (IWYU).** `LINK_AUDIO` is defined only in `include/ableton/LinkAudio.hpp`, not in
   `include/ableton/Link.hpp`. If Link Audio is enabled anywhere in the binary, every translation unit
   that includes `ableton/Link.hpp` must include `ableton/LinkAudio.hpp` instead, so `LINK_AUDIO` and the
