@@ -174,6 +174,11 @@ void BridgeServer::bindNotation()
 void BridgeServer::onNewConnection(int clientId)
 {
     LOGI() << "bridge: client connected: " << clientId << ", origin: " << m_server->origin(clientId);
+
+    //! NOTE The message callback must be installed per connection, before the client speaks.
+    //! Installing it lazily in handleHello() deadlocks the handshake: the first "hello" frame
+    //! is never delivered, so the callback that would deliver it is never installed.
+    m_server->onMessage(clientId, [this](int id, const QString& message) { onMessage(id, message); });
 }
 
 void BridgeServer::onMessage(int clientId, const QString& message)
@@ -237,7 +242,6 @@ void BridgeServer::handleHello(int clientId, const QJsonObject& request)
 {
     if (m_authenticated.find(clientId) == m_authenticated.end()) {
         m_authenticated.insert(clientId);
-        m_server->onMessage(clientId, [this](int id, const QString& message) { onMessage(id, message); });
     }
 
     QJsonObject reply {
