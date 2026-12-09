@@ -83,6 +83,22 @@ PianoKeyboardController  (already injects notation; extend its existing subscrip
 Data available at the source: `event.note()` (MIDI number), `event.velocity7()`, computed tick,
 `m_recordingStaffIdx`/track, opcode. 20 ms drain cycle is the effective update rate.
 
+## Cut 2 unblocked without C++
+
+`mcp-musescore` added two QML plugin actions while building the composite tools:
+`replaceNotes` (clear + rewrite a tick range across staves/voices) and `setVelocity`. That means
+bidirectional piano-roll editing can route through **the plugin channel only** — no new bridge
+endpoint, no C++:
+
+- move / resize / delete → `replaceNotes` over the affected tick range,
+- velocity drag → `setVelocity` per note,
+- undo grouping → one plugin action per gesture, so MuseScore's own undo stack groups it.
+
+Division of labour to keep: **bridge `score.get` stays lightweight** (rendering, playhead, practice),
+while full tie/voice/duration reads for edits come from the plugin `getScore`. Do not grow the
+bridge dump to serve editing.
+
+
 ## MIDI export
 
 Export correctness is verified with fixture scores and reference MIDI from the composer fork
