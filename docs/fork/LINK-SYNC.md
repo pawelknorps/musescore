@@ -241,3 +241,23 @@ monitor.
 | 5 | loop active = position sync paused, tempo still follows | loop works locally; peers do not follow position |
 | 6 | degrade, never block; peer count + staleness in status bar | Link failure leaves a normal local app |
 | 7 | phase 1 transport/tempo only; audio streaming is DAW work | no audio sharing; score stays the product |
+
+### Beat mapping: host time, not score position (verified against Live 13 Beta, 2026-12-10)
+
+`LinkAudioSink::commit` needs `beatsAtBufferBegin` on the **Link clock**. The first
+implementation derived it by subtracting `secondsAtBufferBegin` (the score position) from
+`link.clock().micros()`, which produced beats like `-504718`; Live listed the peer but
+showed *Dropouts / 0.00 ms buffered* and no audio. The mapping must instead assume the
+buffer began one buffer-duration ago:
+
+```cpp
+bufferBegin  = now - microseconds(numFrames * 1e6 / sampleRate);
+beatsAtBuffer = state.beatAtTime(bufferBegin, quantum);
+```
+
+After the fix: beats are sane (`13.84`), commits accumulate (`500+` within seconds) and
+Live streams the master bus. Ear-confirmed by the owner.
+
+Practical Live settings that worked: Link Audio **On**, latency around **205 ms**,
+peer `MuseScore` listed in the Link Audio panel; `Sync to Incoming Audio` left **Off** for
+the sink-only spike.
