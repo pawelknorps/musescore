@@ -88,7 +88,7 @@ jobs:
 
   midi-regression-harness:
     name: MIDI regression harness (75 cases + parallel stress)
-    runs-on: macos-14
+    runs-on: macos-latest
     timeout-minutes: 45
     if: ${{ github.event_name != 'pull_request' }}
     env:
