@@ -34,6 +34,7 @@ No new tools land until all three hold:
 ## 3 — signed binaries
 
 - Notarised macOS builds plus Windows/Linux packages.
+- macOS release procedure: [`RELEASE-MACOS.md`](RELEASE-MACOS.md).
 - Auto-update, opt-in.
 - Issue tracker with an explicit known-limitations list.
 
