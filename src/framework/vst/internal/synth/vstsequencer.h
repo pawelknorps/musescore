@@ -40,9 +40,14 @@ private:
 
     using SostenutoTimeAndDurations = std::vector<mpe::TimestampAndDuration>;
 
-    void addPlaybackEvents(EventSequenceMap& destination, const mpe::PlaybackEventsMap& events);
+    //! The articulation/technique switches (UACC v2, CC32) that are in effect from a given timestamp,
+    //! derived from mpe::TextArticulationEvent / mpe::SoundPresetChangeEvent
+    using StickySwitches = std::map<mpe::timestamp_t, int>;
+
+    void addPlaybackEvents(EventSequenceMap& destination, const mpe::PlaybackEventsMap& events, int initialStickyUaccValue);
     void addDynamicEvents(EventSequenceMap& destination, const mpe::DynamicLevelLayers& layers);
-    void addNoteEvent(EventSequenceMap& destination, const mpe::NoteEvent& noteEvent, SostenutoTimeAndDurations& sostenutoTimeAndDurations);
+    void addNoteEvent(EventSequenceMap& destination, const mpe::NoteEvent& noteEvent, SostenutoTimeAndDurations& sostenutoTimeAndDurations,
+                      int stickyUaccValue, int& activeUaccValue, int& emittedUaccSwitches);
     void addPedalEvent(EventSequenceMap& destination, const mpe::ArticulationMeta& meta);
     void addControlChangeEvent(EventSequenceMap& destination, const mpe::timestamp_t timestamp, const mpe::ControllerChangeEvent& event);
     void addParamChange(EventSequenceMap& destination, const mpe::timestamp_t timestamp, const ControlIdx controlIdx,
@@ -51,6 +56,11 @@ private:
     void addSostenutoEvents(EventSequenceMap& destination, const SostenutoTimeAndDurations& sostenutoTimeAndDurations);
 
     void sortNoteOnEventsByPitch(EventSequenceMap& destination);
+
+    StickySwitches collectStickyArticulationSwitches(const mpe::PlaybackEventsMap& events) const;
+    int uaccValueForNote(const mpe::NoteEvent& noteEvent, int stickyValue, mpe::ArticulationType& resolvedType) const;
+    bool addUaccSwitch(EventSequenceMap& destination, mpe::timestamp_t noteOnTimestamp, int value,
+                       mpe::ArticulationType resolvedArticulation, const char* source);
 
     VstEvent buildEvent(const Steinberg::Vst::Event::EventTypes type, const int32_t noteIdx, const float velocityFraction,
                         const float tuning) const;
@@ -64,5 +74,10 @@ private:
     bool m_inited = false;
     bool m_useDynamicEvents = false;
     ParamsMapping m_mapping;
+
+    //! Last UACC v2 switch (CC32) value that was sent to the plugin; 1 = ord/arco (UACC v2 base value)
+    int m_activeUaccValue = 1;
+    bool m_uaccSummaryLogged = false;
+    bool m_uaccMappingMissingLogged = false;
 };
 }

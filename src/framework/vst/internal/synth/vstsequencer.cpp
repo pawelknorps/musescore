@@ -22,7 +22,12 @@
 
 #include "vstsequencer.h"
 
+#include <algorithm>
+#include <cctype>
+#include <string>
+
 #include "global/interpolation.h"
+#include "mpe/internal/articulationstringutils.h"
 
 using namespace muse;
 using namespace muse::vst;
@@ -31,6 +36,85 @@ static constexpr ControlIdx MODWHEEL_IDX = static_cast<ControlIdx>(Steinberg::Vs
 static constexpr ControlIdx SUSTAIN_IDX = static_cast<ControlIdx>(Steinberg::Vst::kCtrlSustainOnOff);
 static constexpr ControlIdx SOSTENUTO_IDX = static_cast<ControlIdx>(Steinberg::Vst::kCtrlSustenutoOnOff);
 static constexpr ControlIdx PITCH_BEND_IDX = static_cast<ControlIdx>(Steinberg::Vst::kPitchBend);
+
+//! UACC v2 (Spitfire Audio Universal Articulation Controller), sent as MIDI CC32.
+//! NOTE: this is the built-in default map only; per-library overrides are a later slice.
+//! Ordered by specificity: the first articulation found on the note wins, so an explicit
+//! technique (e.g. pizzicato inside a slur) takes precedence over a generic Legato.
+static const std::vector<std::pair<mpe::ArticulationType, int> > UACC_V2_ARTICULATION_VALUES {
+    { mpe::ArticulationType::Pizzicato, 56 },           // pizz
+    { mpe::ArticulationType::SnapPizzicato, 56 },       // pizz
+    { mpe::ArticulationType::RandomPizzicato, 56 },     // pizz
+    { mpe::ArticulationType::ColLegno, 58 },            // col legno
+    { mpe::ArticulationType::SulPont, 18 },             // sul pont
+    { mpe::ArticulationType::Mute, 7 },                 // con sord
+    { mpe::ArticulationType::Tremolo8th, 11 },          // tremolo
+    { mpe::ArticulationType::Tremolo16th, 11 },         // tremolo
+    { mpe::ArticulationType::Tremolo32nd, 11 },         // tremolo
+    { mpe::ArticulationType::Tremolo64th, 11 },         // tremolo
+    { mpe::ArticulationType::TremoloBuzz, 11 },         // flutter
+    { mpe::ArticulationType::TremoloBar, 11 },          // tremolo
+    { mpe::ArticulationType::Staccatissimo, 42 },       // spiccato / staccatissimo
+    { mpe::ArticulationType::Staccato, 44 },            // staccato
+    { mpe::ArticulationType::Tenuto, 50 },              // tenuto
+    { mpe::ArticulationType::Marcato, 52 },             // marcato
+    { mpe::ArticulationType::Legato, 20 },              // legato
+    { mpe::ArticulationType::Open, 1 },                 // arco / ord
+    { mpe::ArticulationType::Standard, 1 },             // arco / ord
+};
+
+//! Same default map, for sticky text/sound-preset switches (e.g. "pizz." expressions, sound flags).
+//! Tokens are matched as lowercase substrings of the normalized text.
+struct UaccTextEntry {
+    const char* token;
+    int value;
+};
+
+static const UaccTextEntry UACC_V2_TEXT_VALUES[] = {
+    { "pizz", 56 },
+    { "collegno", 58 },
+    { "col legno", 58 },
+    { "pont", 18 },
+    { "sord", 7 },
+    { "mute", 7 },
+    { "flutter", 11 },
+    { "trem", 11 },
+    { "spicc", 42 },
+    { "staccatiss", 42 },
+    { "stacc", 44 },
+    { "tenuto", 50 },
+    { "marcato", 52 },
+    { "legato", 20 },
+    { "arco", 1 },
+    { "ordinario", 1 },
+    { "ordinary", 1 },
+};
+
+static constexpr int UACC_V2_BASE_VALUE = 1; // ord/arco
+//! CC32 (Bank Select LSB) is resolved through the plugin's IMidiMapping, like the other supported
+//! controllers, so it is routed as a regular parameter change rather than a raw legacy MIDI event.
+static constexpr ControlIdx UACC_CC_IDX = static_cast<ControlIdx>(Steinberg::Vst::kCtrlBankSelectLSB);
+static constexpr mpe::timestamp_t UACC_SWITCH_LEAD_TIME = 15 * 1000; // 15 ms (mpe timestamps are microseconds)
+
+static int uaccValueFromText(const muse::String& raw)
+{
+    std::string text = raw.toStdString();
+    std::transform(text.cbegin(), text.cend(), text.begin(), [](const unsigned char c) {
+        return static_cast<char>(std::tolower(c));
+    });
+    text.erase(std::remove_if(text.begin(), text.end(), [](const char c) {
+        return c == '.' || c == ',' || c == '_' || c == '-';
+    }), text.end());
+
+    for (const UaccTextEntry& entry : UACC_V2_TEXT_VALUES) {
+        if (text.find(entry.token) != std::string::npos) {
+            return entry.value;
+        }
+    }
+
+    return 0;
+}
+
 
 static const mpe::ArticulationTypeSet SUSTAIN_PEDAL_CC_SUPPORTED_TYPES {
     mpe::ArticulationType::Pedal,
@@ -55,7 +139,7 @@ void VstSequencer::init(ParamsMapping&& mapping, bool useDynamicEvents)
 
 void VstSequencer::updateOffStreamEvents(const mpe::PlaybackEventsMap& events, const mpe::DynamicLevelLayers& dynamics)
 {
-    addPlaybackEvents(m_offStreamEvents, events);
+    addPlaybackEvents(m_offStreamEvents, events, m_activeUaccValue);
 
     if (m_useDynamicEvents) {
         addDynamicEvents(m_offStreamEvents, dynamics);
@@ -76,7 +160,7 @@ void VstSequencer::updateMainStreamEvents(const mpe::PlaybackEventsMap& events, 
         m_onMainStreamFlushed();
     }
 
-    addPlaybackEvents(m_mainStreamEvents, events);
+    addPlaybackEvents(m_mainStreamEvents, events, UACC_V2_BASE_VALUE);
     sortNoteOnEventsByPitch(m_mainStreamEvents);
 
     if (m_useDynamicEvents) {
@@ -96,18 +180,41 @@ muse::audio::gain_t VstSequencer::currentGain() const
     return 0.5f;
 }
 
-void VstSequencer::addPlaybackEvents(EventSequenceMap& destination, const mpe::PlaybackEventsMap& events)
+void VstSequencer::addPlaybackEvents(EventSequenceMap& destination, const mpe::PlaybackEventsMap& events,
+                                     const int initialStickyUaccValue)
 {
     SostenutoTimeAndDurations sostenutoTimeAndDurations;
 
+    const StickySwitches stickySwitches = collectStickyArticulationSwitches(events);
+    auto stickyIt = stickySwitches.cbegin();
+    int stickyUaccValue = initialStickyUaccValue;
+
+    int activeUaccValue = m_activeUaccValue;
+    int emittedUaccSwitches = 0;
+
     for (const auto& evPair : events) {
+        //! A text articulation / sound preset applies from its own timestamp, including to the notes
+        //! emitted at the same timestamp
+        while (stickyIt != stickySwitches.cend() && stickyIt->first <= evPair.first) {
+            stickyUaccValue = stickyIt->second;
+            ++stickyIt;
+        }
+
         for (const mpe::PlaybackEvent& event : evPair.second) {
             if (std::holds_alternative<mpe::NoteEvent>(event)) {
-                addNoteEvent(destination, std::get<mpe::NoteEvent>(event), sostenutoTimeAndDurations);
+                addNoteEvent(destination, std::get<mpe::NoteEvent>(event), sostenutoTimeAndDurations,
+                             stickyUaccValue, activeUaccValue, emittedUaccSwitches);
             } else if (std::holds_alternative<mpe::ControllerChangeEvent>(event)) {
                 addControlChangeEvent(destination, evPair.first, std::get<mpe::ControllerChangeEvent>(event));
             }
         }
+    }
+
+    m_activeUaccValue = activeUaccValue;
+
+    if (emittedUaccSwitches > 0 && !m_uaccSummaryLogged) {
+        LOGI() << "UACC: emitted " << emittedUaccSwitches << " articulation switch(es) via CC32";
+        m_uaccSummaryLogged = true;
     }
 
     addSostenutoEvents(destination, sostenutoTimeAndDurations);
@@ -123,20 +230,42 @@ void VstSequencer::addDynamicEvents(EventSequenceMap& destination, const mpe::Dy
 }
 
 void VstSequencer::addNoteEvent(EventSequenceMap& destination, const mpe::NoteEvent& noteEvent,
-                                SostenutoTimeAndDurations& sostenutoTimeAndDurations)
+                                SostenutoTimeAndDurations& sostenutoTimeAndDurations,
+                                const int stickyUaccValue, int& activeUaccValue, int& emittedUaccSwitches)
 {
     const mpe::ArrangementContext& arrangementCtx = noteEvent.arrangementCtx();
     const int32_t noteId = noteIndex(noteEvent.pitchCtx().nominalPitchLevel);
     const float velocityFraction = noteVelocityFraction(noteEvent);
     const float tuning = noteTuning(noteEvent, noteId);
 
+    //! UACC v2 articulation switch (CC32), emitted shortly before the note-on
+    mpe::ArticulationType resolvedArticulation = mpe::ArticulationType::Undefined;
+    const int uaccValue = uaccValueForNote(noteEvent, stickyUaccValue, resolvedArticulation);
+    mpe::timestamp_t timestampShift = 0;
+
+    if (uaccValue != activeUaccValue) {
+        const char* source = resolvedArticulation == mpe::ArticulationType::Undefined ? "sticky" : "note";
+        if (addUaccSwitch(destination, arrangementCtx.actualTimestamp, uaccValue, resolvedArticulation, source)) {
+            activeUaccValue = uaccValue;
+            ++emittedUaccSwitches;
+
+            //! Bar-1 clamp: the switch is placed at 0 and the note is moved 15 ms later so that the
+            //! pre-roll never goes negative and the switch still precedes the note-on
+            if (arrangementCtx.hasStart() && arrangementCtx.actualTimestamp < UACC_SWITCH_LEAD_TIME) {
+                timestampShift = UACC_SWITCH_LEAD_TIME - arrangementCtx.actualTimestamp;
+            }
+        }
+    }
+
+    const mpe::timestamp_t noteOnTimestamp = arrangementCtx.actualTimestamp + timestampShift;
+    const mpe::timestamp_t noteOffTimestamp = noteOnTimestamp + noteEvent.arrangementCtx().actualDuration;
+
     if (arrangementCtx.hasStart()) {
-        destination[arrangementCtx.actualTimestamp].emplace_back(buildEvent(VstEvent::kNoteOnEvent, noteId, velocityFraction, tuning));
+        destination[noteOnTimestamp].emplace_back(buildEvent(VstEvent::kNoteOnEvent, noteId, velocityFraction, tuning));
     }
 
     if (arrangementCtx.hasEnd()) {
-        const mpe::timestamp_t timestampTo = arrangementCtx.actualTimestamp + noteEvent.arrangementCtx().actualDuration;
-        destination[timestampTo].emplace_back(buildEvent(VstEvent::kNoteOffEvent, noteId, velocityFraction, tuning));
+        destination[noteOffTimestamp].emplace_back(buildEvent(VstEvent::kNoteOffEvent, noteId, velocityFraction, tuning));
     }
 
     for (const auto& artPair : noteEvent.expressionCtx().articulations) {
@@ -178,6 +307,8 @@ void VstSequencer::addPedalEvent(EventSequenceMap& destination, const mpe::Artic
 void VstSequencer::addControlChangeEvent(EventSequenceMap& destination, const mpe::timestamp_t timestamp,
                                          const mpe::ControllerChangeEvent& event)
 {
+    //! NOTE: UACC articulation switches (CC32) are not mpe::ControllerChangeEvent types;
+    //! they are resolved per note, see addUaccSwitch
     switch (event.type) {
     case mpe::ControllerChangeEvent::Modulation:
         addParamChange(destination, timestamp, MODWHEEL_IDX, event.val);
@@ -191,6 +322,71 @@ void VstSequencer::addControlChangeEvent(EventSequenceMap& destination, const mp
     case mpe::ControllerChangeEvent::Undefined:
         break;
     }
+}
+
+VstSequencer::StickySwitches VstSequencer::collectStickyArticulationSwitches(const mpe::PlaybackEventsMap& events) const
+{
+    StickySwitches result;
+
+    for (const auto& evPair : events) {
+        for (const mpe::PlaybackEvent& event : evPair.second) {
+            muse::String text;
+            if (std::holds_alternative<mpe::TextArticulationEvent>(event)) {
+                text = std::get<mpe::TextArticulationEvent>(event).text;
+            } else if (std::holds_alternative<mpe::SoundPresetChangeEvent>(event)) {
+                text = std::get<mpe::SoundPresetChangeEvent>(event).code;
+            } else {
+                continue;
+            }
+
+            const int value = uaccValueFromText(text);
+            if (value > 0) {
+                result[evPair.first] = value;
+            }
+        }
+    }
+
+    return result;
+}
+
+int VstSequencer::uaccValueForNote(const mpe::NoteEvent& noteEvent, const int stickyValue,
+                                   mpe::ArticulationType& resolvedType) const
+{
+    const mpe::ArticulationMap& articulations = noteEvent.expressionCtx().articulations;
+
+    for (const auto& uaccPair : UACC_V2_ARTICULATION_VALUES) {
+        if (articulations.find(uaccPair.first) != articulations.cend()) {
+            resolvedType = uaccPair.first;
+            return uaccPair.second;
+        }
+    }
+
+    return stickyValue;
+}
+
+bool VstSequencer::addUaccSwitch(EventSequenceMap& destination, const mpe::timestamp_t noteOnTimestamp, const int value,
+                                 const mpe::ArticulationType resolvedArticulation, const char* source)
+{
+    if (m_mapping.find(UACC_CC_IDX) == m_mapping.cend()) {
+        if (!m_uaccMappingMissingLogged) {
+            LOGW() << "UACC: the plugin does not expose CC32 (Bank Select LSB) via IMidiMapping; "
+                   << "articulation switches are skipped for this instance";
+            m_uaccMappingMissingLogged = true;
+        }
+        return false;
+    }
+
+    const mpe::timestamp_t switchTimestamp = noteOnTimestamp > UACC_SWITCH_LEAD_TIME
+                                            ? noteOnTimestamp - UACC_SWITCH_LEAD_TIME : 0;
+
+    LOGD() << "UACC: CC32=" << value << " at " << switchTimestamp << " us"
+           << ", articulation: " << mpe::articulationTypeToString(resolvedArticulation).toStdString()
+           << " (" << source << ")";
+
+    //! MIDI CC value [0..127] -> normalized parameter value [0..1], as a host does for mapped CCs
+    addParamChange(destination, switchTimestamp, UACC_CC_IDX, static_cast<PluginParamValue>(value) / 127.f);
+
+    return true;
 }
 
 void VstSequencer::addParamChange(EventSequenceMap& destination, const mpe::timestamp_t timestamp,

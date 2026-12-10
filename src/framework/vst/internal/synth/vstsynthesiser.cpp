@@ -35,6 +35,7 @@ static const std::set<Steinberg::Vst::CtrlNumber> SUPPORTED_CONTROLLERS = {
     Steinberg::Vst::kCtrlSustainOnOff,
     Steinberg::Vst::kCtrlSustenutoOnOff,
     Steinberg::Vst::kPitchBend,
+    Steinberg::Vst::kCtrlBankSelectLSB, //! CC32, used for UACC v2 articulation switches
 };
 
 VstSynthesiser::VstSynthesiser(const TrackId trackId, const muse::audio::AudioInputParams& params,
