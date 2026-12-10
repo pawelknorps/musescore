@@ -50,6 +50,9 @@ Only after the capture→edit loop is signed and stable:
 - VST3 expression (articulation keyswitches, CC dynamics) — decision record:
   [`EXPRESSION-MAPS.md`](EXPRESSION-MAPS.md); parked behind Link Audio verification, Pass A/B and the
   first signed build.
+- Beyond that: the eight future capabilities (film scoring, stage view, reference audio, orchestration,
+  microtonality, OSC/live coding, fretboard, variants) and the single dump-schema pass that unlocks
+  five of them — [`FUTURE-WORK.md`](FUTURE-WORK.md).
 
 ## Watch list (no work)
 
