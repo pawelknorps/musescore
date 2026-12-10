@@ -39,6 +39,9 @@ public:
         QJsonArray tempoMap;
         QJsonArray measures;
         QJsonArray tracks;
+        QJsonArray dynamics;
+        QJsonArray hairpins;
+        QJsonArray slurs;
         std::vector<QJsonObject> notes;
     };
 

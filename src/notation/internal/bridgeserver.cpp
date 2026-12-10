@@ -290,6 +290,7 @@ void BridgeServer::handleHello(int clientId, const QJsonObject& request)
         { "version", QCoreApplication::applicationVersion() },
         { "protocol", "0" },
         { "rev", static_cast<qint64>(m_scoreRev) },
+        { "capabilities", QJsonArray { "score.semantics" } },
     };
     echoId(request, reply);
     sendJson(clientId, reply);
@@ -436,6 +437,9 @@ void BridgeServer::sendScore(int clientId, const QJsonObject& request)
             { "tempoMap", dump.tempoMap },
             { "measures", dump.measures },
             { "tracks", dump.tracks },
+            { "dynamics", dump.dynamics },
+            { "hairpins", dump.hairpins },
+            { "slurs", dump.slurs },
         };
 
         const int from = chunk * SCORE_CHUNK_SIZE;
