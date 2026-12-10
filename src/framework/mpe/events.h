@@ -23,6 +23,7 @@
 
 #include <variant>
 #include <vector>
+#include <iterator>
 
 #include "async/channel.h"
 #include "realfn.h"
@@ -262,6 +263,7 @@ struct ControllerChangeEvent {
         Modulation,
         SustainPedalOnOff,
         PitchBend,
+        Expression,
     };
 
     using Value = muse::number_t<float>;
@@ -339,6 +341,48 @@ using PlaybackEventsMap = SharedMap<timestamp_t, PlaybackEventList>;
 
 using DynamicLevelMap = SharedMap<timestamp_t, dynamic_level_t>;
 using DynamicLevelLayers = SharedMap<layer_idx_t, DynamicLevelMap>;
+
+struct SampledDynamicPoint {
+    timestamp_t timestamp = 0;
+    dynamic_level_t level = MIN_DYNAMIC_LEVEL;
+};
+
+//! Flattens one dynamic layer into a point sequence for MIDI controller emission.
+//! Dynamic points already form a dense curve for hairpins (the playback context samples them), so
+//! gaps at or below `rampGapThreshold` are left untouched. A larger gap between different levels is
+//! filled with `rampSteps` linearly interpolated points so a sparse p -> f becomes a ramp.
+inline std::vector<SampledDynamicPoint> sampleDynamicLevels(const DynamicLevelMap& levels,
+                                                            const timestamp_t rampGapThreshold,
+                                                            const int rampSteps)
+{
+    std::vector<SampledDynamicPoint> result;
+    const int steps = rampSteps > 0 ? rampSteps : 1;
+
+    for (auto it = levels.cbegin(); it != levels.cend(); ++it) {
+        result.push_back(SampledDynamicPoint { it->first, it->second });
+
+        auto nextIt = std::next(it);
+        if (nextIt == levels.cend()) {
+            continue;
+        }
+
+        const timestamp_t gap = nextIt->first > it->first ? nextIt->first - it->first : 0;
+        if (gap <= rampGapThreshold || nextIt->second == it->second) {
+            continue;
+        }
+
+        const dynamic_level_t delta = nextIt->second - it->second;
+        for (int step = 1; step <= steps; ++step) {
+            const float ratio = static_cast<float>(step) / static_cast<float>(steps + 1);
+            result.push_back(SampledDynamicPoint {
+                it->first + static_cast<timestamp_t>(gap * ratio),
+                it->second + static_cast<dynamic_level_t>(delta * ratio),
+            });
+        }
+    }
+
+    return result;
+}
 
 using MainStreamChanges = async::Channel<PlaybackEventsMap, DynamicLevelLayers>;
 using OffStreamChanges = async::Channel<PlaybackEventsMap, DynamicLevelLayers, bool /*flushOffstream*/>;

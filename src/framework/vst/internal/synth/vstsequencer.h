@@ -34,6 +34,11 @@ public:
 
     muse::audio::gain_t currentGain() const;
 
+    //! When enabled, dynamics are routed to the plugin as MIDI controllers (CC11 Expression and
+    //! CC1 Modulation) instead of being applied as a host gain. ON by default for VST: third-party
+    //! libraries (Spitfire-class) crossfade their dynamic layers on CC1 and ignore a host gain.
+    bool isMidiDynamicRoutingEnabled() const { return m_midiDynamicRouting; }
+
 private:
     void updateOffStreamEvents(const mpe::PlaybackEventsMap& events, const mpe::DynamicLevelLayers& dynamics) override;
     void updateMainStreamEvents(const mpe::PlaybackEventsMap& events, const mpe::DynamicLevelLayers& dynamics) override;
@@ -46,6 +51,9 @@ private:
 
     void addPlaybackEvents(EventSequenceMap& destination, const mpe::PlaybackEventsMap& events, int initialStickyUaccValue);
     void addDynamicEvents(EventSequenceMap& destination, const mpe::DynamicLevelLayers& layers);
+    void addMidiDynamicEvents(EventSequenceMap& destination, const mpe::DynamicLevelLayers& layers);
+    void addMidiDynamicPoint(EventSequenceMap& destination, mpe::timestamp_t timestamp, mpe::dynamic_level_t level,
+                             size_t& emittedCc11, int& lastCc11);
     void addNoteEvent(EventSequenceMap& destination, const mpe::NoteEvent& noteEvent, SostenutoTimeAndDurations& sostenutoTimeAndDurations,
                       int stickyUaccValue, int& activeUaccValue, int& emittedUaccSwitches);
     void addPedalEvent(EventSequenceMap& destination, const mpe::ArticulationMeta& meta);
@@ -73,11 +81,14 @@ private:
 
     bool m_inited = false;
     bool m_useDynamicEvents = false;
+    //! See isMidiDynamicRoutingEnabled(). Per-track/library toggle is a later slice.
+    bool m_midiDynamicRouting = true;
     ParamsMapping m_mapping;
 
     //! Last UACC v2 switch (CC32) value that was sent to the plugin; 1 = ord/arco (UACC v2 base value)
     int m_activeUaccValue = 1;
     bool m_uaccSummaryLogged = false;
     bool m_uaccMappingMissingLogged = false;
+    bool m_dynamicsSummaryLogged = false;
 };
 }

@@ -426,6 +426,14 @@ constexpr inline dynamic_level_t dynamicLevelFromType(const DynamicType type)
     return static_cast<dynamic_level_t>(type);
 }
 
+//! Linearly maps a 0..MAX_DYNAMIC_LEVEL dynamic level onto a MIDI controller value [0..peakValue].
+//! Used for CC11 (Expression, peak 127) and CC1 (Modulation, configurable peak).
+inline int dynamicLevelToMidiValue(const dynamic_level_t level, const int peakValue = 127)
+{
+    const float normalized = std::clamp(static_cast<float>(level) / static_cast<float>(MAX_DYNAMIC_LEVEL), 0.f, 1.f);
+    return std::clamp(static_cast<int>(std::lround(normalized * peakValue)), 0, 127);
+}
+
 struct ArrangementPattern
 {
     duration_percentage_t durationFactor = 0;

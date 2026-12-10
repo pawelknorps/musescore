@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <string>
 
 #include "global/interpolation.h"
@@ -33,9 +34,23 @@ using namespace muse;
 using namespace muse::vst;
 
 static constexpr ControlIdx MODWHEEL_IDX = static_cast<ControlIdx>(Steinberg::Vst::kCtrlModWheel);
+static constexpr ControlIdx EXPRESSION_IDX = static_cast<ControlIdx>(Steinberg::Vst::kCtrlExpression);
 static constexpr ControlIdx SUSTAIN_IDX = static_cast<ControlIdx>(Steinberg::Vst::kCtrlSustainOnOff);
 static constexpr ControlIdx SOSTENUTO_IDX = static_cast<ControlIdx>(Steinberg::Vst::kCtrlSustenutoOnOff);
 static constexpr ControlIdx PITCH_BEND_IDX = static_cast<ControlIdx>(Steinberg::Vst::kPitchBend);
+
+//! MIDI dynamic routing (CC11 Expression + CC1 Modulation) tuning.
+//! NOTE: the mpe dynamic level is a 0..10000 percentage; it is scaled linearly to the MIDI range.
+//! `MODULATION_PEAK_VALUE` is the CC1 value reached at the loudest dynamic. Spitfire-class libraries
+//! crossfade their dynamic *layers* on CC1, and each library wants a slightly different peak; the
+//! per-library trim is a later slice, so this single constant is the only knob for now.
+static constexpr int MODULATION_PEAK_VALUE = 127;
+//! Sparse dynamic points closer than this are treated as an already-sampled curve (hairpins arrive
+//! pre-sampled: ~24+ points per spanner), so no extra interpolation is inserted. A larger gap is
+//! ramped linearly. The sequencer has no tempo context, so "one beat" is approximated as
+//! 500 ms (one beat at 120 BPM) rather than derived from the score.
+static constexpr mpe::timestamp_t DYNAMIC_RAMP_GAP_THRESHOLD_US = 500 * 1000;
+static constexpr int DYNAMIC_RAMP_STEPS = 8;
 
 //! UACC v2 (Spitfire Audio Universal Articulation Controller), sent as MIDI CC32.
 //! NOTE: this is the built-in default map only; per-library overrides are a later slice.
@@ -141,7 +156,9 @@ void VstSequencer::updateOffStreamEvents(const mpe::PlaybackEventsMap& events, c
 {
     addPlaybackEvents(m_offStreamEvents, events, m_activeUaccValue);
 
-    if (m_useDynamicEvents) {
+    if (m_midiDynamicRouting) {
+        addMidiDynamicEvents(m_offStreamEvents, dynamics);
+    } else if (m_useDynamicEvents) {
         addDynamicEvents(m_offStreamEvents, dynamics);
     }
 
@@ -163,7 +180,9 @@ void VstSequencer::updateMainStreamEvents(const mpe::PlaybackEventsMap& events, 
     addPlaybackEvents(m_mainStreamEvents, events, UACC_V2_BASE_VALUE);
     sortNoteOnEventsByPitch(m_mainStreamEvents);
 
-    if (m_useDynamicEvents) {
+    if (m_midiDynamicRouting) {
+        addMidiDynamicEvents(m_mainStreamEvents, dynamics);
+    } else if (m_useDynamicEvents) {
         addDynamicEvents(m_mainStreamEvents, dynamics);
     }
 
@@ -172,6 +191,12 @@ void VstSequencer::updateMainStreamEvents(const mpe::PlaybackEventsMap& events, 
 
 muse::audio::gain_t VstSequencer::currentGain() const
 {
+    if (m_midiDynamicRouting) {
+        //! Dynamics are delivered to the plugin as MIDI controllers; the host gain must stay neutral
+        //! to avoid attenuating a second time.
+        return 1.f;
+    }
+
     if (m_useDynamicEvents) {
         mpe::dynamic_level_t currentDynamicLevel = dynamicLevel(m_playbackPosition);
         return expressionLevel(currentDynamicLevel);
@@ -226,6 +251,48 @@ void VstSequencer::addDynamicEvents(EventSequenceMap& destination, const mpe::Dy
         for (const auto& dynamic : layer.second) {
             destination[dynamic.first].emplace_back(expressionLevel(dynamic.second));
         }
+    }
+}
+
+void VstSequencer::addMidiDynamicEvents(EventSequenceMap& destination, const mpe::DynamicLevelLayers& layers)
+{
+    size_t emittedCc11 = 0;
+    int lastCc11 = -1;
+
+    for (const auto& layer : layers) {
+        const std::vector<mpe::SampledDynamicPoint> points
+            = mpe::sampleDynamicLevels(layer.second, DYNAMIC_RAMP_GAP_THRESHOLD_US, DYNAMIC_RAMP_STEPS);
+
+        for (const mpe::SampledDynamicPoint& point : points) {
+            addMidiDynamicPoint(destination, point.timestamp, point.level, emittedCc11, lastCc11);
+        }
+    }
+
+    if (emittedCc11 > 0 && !m_dynamicsSummaryLogged) {
+        LOGI() << "DYNAMICS: emitted " << emittedCc11 << " CC11 at level " << lastCc11
+               << " (CC1 peak " << MODULATION_PEAK_VALUE << ")";
+        m_dynamicsSummaryLogged = true;
+    }
+}
+
+void VstSequencer::addMidiDynamicPoint(EventSequenceMap& destination, const mpe::timestamp_t timestamp,
+                                      const mpe::dynamic_level_t level, size_t& emittedCc11, int& lastCc11)
+{
+    const int cc11 = mpe::dynamicLevelToMidiValue(level, 127);
+    if (m_mapping.find(EXPRESSION_IDX) != m_mapping.cend()) {
+        mpe::ControllerChangeEvent event;
+        event.type = mpe::ControllerChangeEvent::Expression;
+        event.val = static_cast<float>(cc11) / 127.f;
+        addControlChangeEvent(destination, timestamp, event);
+        ++emittedCc11;
+        lastCc11 = cc11;
+    }
+
+    if (m_mapping.find(MODWHEEL_IDX) != m_mapping.cend()) {
+        mpe::ControllerChangeEvent event;
+        event.type = mpe::ControllerChangeEvent::Modulation;
+        event.val = static_cast<float>(mpe::dynamicLevelToMidiValue(level, MODULATION_PEAK_VALUE)) / 127.f;
+        addControlChangeEvent(destination, timestamp, event);
     }
 }
 
@@ -318,6 +385,9 @@ void VstSequencer::addControlChangeEvent(EventSequenceMap& destination, const mp
         break;
     case mpe::ControllerChangeEvent::PitchBend:
         addParamChange(destination, timestamp, PITCH_BEND_IDX, event.val);
+        break;
+    case mpe::ControllerChangeEvent::Expression:
+        addParamChange(destination, timestamp, EXPRESSION_IDX, event.val);
         break;
     case mpe::ControllerChangeEvent::Undefined:
         break;

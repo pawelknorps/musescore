@@ -228,6 +228,9 @@ void FluidSequencer::addControlChangeEvent(EventSequenceMap& destination, const 
             addPitchBend(destination, timestamp, channelIdx,
                          static_cast<uint32_t>(event.val * 16383.f));
             break;
+        case mpe::ControllerChangeEvent::Expression:
+            //! One-shot per-note expression is not routed by the fluid synth; dynamics use its gain path.
+            break;
         case mpe::ControllerChangeEvent::Undefined:
             break;
         }

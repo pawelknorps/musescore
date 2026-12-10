@@ -74,6 +74,7 @@ private:
     void updateRenderingMode(const audio::RenderMode mode) override;
 
     void toggleVolumeGain(const bool isActive);
+    void logGainBypassOnce();
     audio::samples_t processSequence(const VstSequencer::EventSequence& sequence, const audio::samples_t samples, float* buffer);
 
     IVstPluginInstancePtr m_pluginPtr = nullptr;
@@ -88,6 +89,7 @@ private:
 
     bool m_inited = false;
     bool m_useDynamicEvents = false;
+    bool m_midiGainBypassLogged = false;
 
     audio::samples_t m_currentPositionSamples = 0;
 };

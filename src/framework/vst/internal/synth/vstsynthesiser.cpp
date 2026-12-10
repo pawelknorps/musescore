@@ -31,6 +31,7 @@ using namespace muse::audioplugins;
 
 static const std::set<Steinberg::Vst::CtrlNumber> SUPPORTED_CONTROLLERS = {
     Steinberg::Vst::kCtrlVolume,
+    Steinberg::Vst::kCtrlModWheel, //! CC1, used for dynamic-layer crossfade on Spitfire-class libraries
     Steinberg::Vst::kCtrlExpression,
     Steinberg::Vst::kCtrlSustainOnOff,
     Steinberg::Vst::kCtrlSustenutoOnOff,
@@ -104,11 +105,28 @@ void VstSynthesiser::toggleVolumeGain(const bool isActive)
 {
     static constexpr muse::audio::gain_t NON_ACTIVE_GAIN = 0.5f;
 
-    if (isActive) {
-        m_vstAudioClient->setVolumeGain(m_sequencer.currentGain());
-    } else {
+    if (!isActive) {
         m_vstAudioClient->setVolumeGain(NON_ACTIVE_GAIN);
+        return;
     }
+
+    if (m_sequencer.isMidiDynamicRoutingEnabled()) {
+        logGainBypassOnce();
+        m_vstAudioClient->setVolumeGain(1.f);
+        return;
+    }
+
+    m_vstAudioClient->setVolumeGain(m_sequencer.currentGain());
+}
+
+void VstSynthesiser::logGainBypassOnce()
+{
+    if (m_midiGainBypassLogged) {
+        return;
+    }
+
+    LOGI() << "DYNAMICS: MIDI dynamic routing active, host gain attenuation bypassed";
+    m_midiGainBypassLogged = true;
 }
 
 bool VstSynthesiser::isValid() const
@@ -182,7 +200,7 @@ void VstSynthesiser::setPlaybackPosition(const muse::audio::msecs_t newPosition)
     m_sequencer.setPlaybackPosition(newPosition);
     m_currentPositionSamples = microSecsToSamples(newPosition, m_outputSpec.sampleRate);
 
-    if (isActive()) {
+    if (isActive() && !m_sequencer.isMidiDynamicRoutingEnabled()) {
         m_vstAudioClient->setVolumeGain(m_sequencer.currentGain());
     }
 }
