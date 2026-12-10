@@ -43,6 +43,13 @@ static constexpr double MULTIPLIER_EPSILON = 0.001;
 static constexpr double DRIFT_THRESHOLD_SECS = 0.050;
 static constexpr int MIN_SEEK_INTERVAL_MS = 250;
 
+//! Local transport leads by default: we publish our tempo and play state to the Link
+//! session, but we do NOT chase a remote peer's beat. Chasing here fought the local
+//! transport (seek storms every 250 ms that stopped/restarted playback and re-triggered
+//! notes) and the mapping is only correct when the peer drives our tempo too.
+//! Follow mode becomes a preference once the mapping is validated against a real peer.
+static constexpr bool FOLLOW_REMOTE_TRANSPORT = false;
+
 LinkController::LinkController(const modularity::ContextPtr& iocCtx)
     : Contextable(iocCtx)
 {
@@ -350,6 +357,10 @@ void LinkController::reanchorSync()
 
 void LinkController::correctDrift()
 {
+    if (!FOLLOW_REMOTE_TRANSPORT) {
+        return;
+    }
+
     if (!m_anchorValid || !playbackController()->isPlaying()) {
         return;
     }
