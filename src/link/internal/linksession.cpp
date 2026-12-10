@@ -155,10 +155,17 @@ void LinkSession::writeAudio(const float* interleaved, std::size_t numFrames, st
 
     ableton::LinkAudio::SessionState state = m_link.captureAppSessionState();
     const auto nowUs = m_link.clock().micros();
-    const double nowSecs = static_cast<double>(nowUs.count()) / 1000000.0;
-    const auto deltaUs = std::chrono::microseconds(
-        static_cast<std::int64_t>(std::llround((nowSecs - secondsAtBufferBegin) * 1000000.0)));
-    const auto bufferBegin = nowUs - deltaUs;
+
+    //! `secondsAtBufferBegin` is the *score* position, not a host timestamp: it cannot be
+    //! subtracted from the Link clock (doing so produced absurd beats such as -504718 and made
+    //! the receiver treat every buffer as a discontinuity). The only correct host-time mapping
+    //! is "this buffer started one buffer-duration ago".
+    const auto bufferDurationUs = std::chrono::microseconds(
+        sampleRate > 0 ? static_cast<std::int64_t>(std::llround(1'000'000.0 * static_cast<double>(numFrames)
+                                                                / static_cast<double>(sampleRate)))
+                       : 0);
+    (void)secondsAtBufferBegin;
+    const auto bufferBegin = nowUs - bufferDurationUs;
 
     double beatsAtBufferBegin = state.beatAtTime(bufferBegin, QUANTUM);
     if (!std::isfinite(beatsAtBufferBegin)) {
@@ -169,6 +176,16 @@ void LinkSession::writeAudio(const float* interleaved, std::size_t numFrames, st
     }
 
     handle.commit(state, beatsAtBufferBegin, QUANTUM, numFrames, numChannels, sampleRate);
+
+    //! Visibility for the "peer listed but Dropouts / 0 ms buffered" case: prove whether we are
+    //! committing at all, and with which geometry. One line per 500 buffers keeps logs quiet.
+    const std::uint64_t committed = m_committedBuffers.fetch_add(1, std::memory_order_relaxed) + 1;
+    if (committed == 1) {
+        LOGI() << "Link Audio: first commit" << numFrames << "frames" << numChannels << "ch" << sampleRate
+               << "Hz beat" << beatsAtBufferBegin;
+    } else if (committed % 5000 == 0) {
+        LOGI() << "Link Audio: committed" << committed << "buffers";
+    }
 }
 
 void LinkSession::setNumPeersCallback(std::function<void(std::size_t)> callback)

@@ -77,6 +77,7 @@ private:
     std::unique_ptr<ableton::LinkAudioSink> m_sink;
     std::atomic<bool> m_audioEnabled{ false };
     std::atomic<std::uint64_t> m_droppedBuffers{ 0 };
+    std::atomic<std::uint64_t> m_committedBuffers{ 0 };
     std::atomic<bool> m_fallbackLogged{ false };
 };
 }
