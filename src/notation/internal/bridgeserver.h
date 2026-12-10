@@ -75,6 +75,7 @@ private:
     //! Per-instance discovery: bridge-instances/<pid>.json, written on start and
     //! on score bind, removed on clean exit, and pruned of dead PIDs when read.
     void writeInstanceRegistry();
+    void writeInstanceRegistryNow();
     void removeInstanceRegistry();
     QByteArray instancesRegistryJson() const;
 
@@ -114,6 +115,7 @@ private:
     quint64 m_scoreRev = 0;
     QElapsedTimer m_revThrottle;
     QTimer m_revTimer;
+    QTimer m_registryTimer;
 
     INotationPtr m_notation;
 };

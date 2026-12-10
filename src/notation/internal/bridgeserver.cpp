@@ -139,6 +139,9 @@ void BridgeServer::init()
     m_revTimer.setSingleShot(true);
     QObject::connect(&m_revTimer, &QTimer::timeout, [this]() { publishScoreRev(); });
 
+    m_registryTimer.setSingleShot(true);
+    QObject::connect(&m_registryTimer, &QTimer::timeout, [this]() { writeInstanceRegistryNow(); });
+
     if (!m_server->isListening()) {
         LOGE() << "bridge: failed to listen on 127.0.0.1:" << startPort;
         return;
@@ -219,6 +222,17 @@ void BridgeServer::loadToken(int port)
 }
 
 void BridgeServer::writeInstanceRegistry()
+{
+    //! Coalesce: this fires on notation changes, and a synchronous QSaveFile (fsync) per
+    //! edit showed up as input lag. One write 300 ms after the last change is enough for
+    //! discovery; readers tolerate a slightly stale mtime.
+    if (m_registryTimer.isActive()) {
+        return;
+    }
+    m_registryTimer.start(300);
+}
+
+void BridgeServer::writeInstanceRegistryNow()
 {
     const QString dir = (globalConfiguration()->appConfigPath() + "/bridge-instances").toQString();
     QDir().mkpath(dir);
