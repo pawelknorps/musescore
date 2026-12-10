@@ -115,6 +115,7 @@ jobs:
           cmake -S . -B "$BUILD_DIR" -G Ninja \
             -DCMAKE_BUILD_TYPE=RelWithDebInfo \
             -DMUSE_MODULE_NETWORK_WEBSOCKET=ON \
+            -DMUSE_MODULE_VST=ON \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
 
