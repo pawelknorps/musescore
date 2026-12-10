@@ -54,8 +54,22 @@ private:
     void addMidiDynamicEvents(EventSequenceMap& destination, const mpe::DynamicLevelLayers& layers);
     void addMidiDynamicPoint(EventSequenceMap& destination, mpe::timestamp_t timestamp, mpe::dynamic_level_t level,
                              size_t& emittedCc11, int& lastCc11);
+    //! The last note emitted in a given voice: its note-off may be pushed later to create a legato
+    //! overlap with the following note. Tracked per voice so stacked voices do not cross-extend.
+    struct PreviousNoteInfo {
+        bool valid = false;
+        int32_t noteId = -1;
+        mpe::timestamp_t noteOnTimestamp = 0;
+        mpe::timestamp_t noteOffTimestamp = 0;
+        bool hasNoteOff = false;
+    };
+    using PreviousNotesByVoice = std::map<mpe::voice_layer_idx_t, PreviousNoteInfo>;
+
     void addNoteEvent(EventSequenceMap& destination, const mpe::NoteEvent& noteEvent, SostenutoTimeAndDurations& sostenutoTimeAndDurations,
-                      int stickyUaccValue, int& activeUaccValue, int& emittedUaccSwitches);
+                      int stickyUaccValue, int& activeUaccValue, int& emittedUaccSwitches,
+                      PreviousNotesByVoice& previousNotes, size_t& emittedLegatoOverlaps);
+    bool moveNoteOffEvent(EventSequenceMap& destination, int32_t noteId, mpe::timestamp_t fromTimestamp,
+                          mpe::timestamp_t toTimestamp);
     void addPedalEvent(EventSequenceMap& destination, const mpe::ArticulationMeta& meta);
     void addControlChangeEvent(EventSequenceMap& destination, const mpe::timestamp_t timestamp, const mpe::ControllerChangeEvent& event);
     void addParamChange(EventSequenceMap& destination, const mpe::timestamp_t timestamp, const ControlIdx controlIdx,
@@ -90,5 +104,6 @@ private:
     bool m_uaccSummaryLogged = false;
     bool m_uaccMappingMissingLogged = false;
     bool m_dynamicsSummaryLogged = false;
+    bool m_legatoSummaryLogged = false;
 };
 }

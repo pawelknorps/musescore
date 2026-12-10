@@ -27,6 +27,7 @@
 #include <cmath>
 #include <string>
 
+#include "legatooverlap.h"
 #include "global/interpolation.h"
 #include "mpe/internal/articulationstringutils.h"
 
@@ -110,6 +111,16 @@ static constexpr int UACC_V2_BASE_VALUE = 1; // ord/arco
 //! controllers, so it is routed as a regular parameter change rather than a raw legacy MIDI event.
 static constexpr ControlIdx UACC_CC_IDX = static_cast<ControlIdx>(Steinberg::Vst::kCtrlBankSelectLSB);
 static constexpr mpe::timestamp_t UACC_SWITCH_LEAD_TIME = 15 * 1000; // 15 ms (mpe timestamps are microseconds)
+
+//! Legato overlap: a following legato note extends the previous note-off past its own note-on by a
+//! small amount instead of leaving a gap. Beyond this rest gap the previous event is not considered
+//! contiguous, so no overlap is invented across a rest.
+static constexpr mpe::timestamp_t LEGATO_MAX_REST_GAP_US = 250 * 1000; // 250 ms
+
+//! Duration-aware articulation routing for notes without an explicit articulation: third-party
+//! libraries expect a short note to pick a short-sample articulation even when the score says ord.
+static constexpr mpe::timestamp_t ARTICULATION_SPICCATO_MAX_US = 140 * 1000; // < 140 ms -> spiccato (42)
+static constexpr mpe::timestamp_t ARTICULATION_STACCATO_MAX_US = 320 * 1000; // < 320 ms -> staccato (44)
 
 static int uaccValueFromText(const muse::String& raw)
 {
@@ -217,6 +228,9 @@ void VstSequencer::addPlaybackEvents(EventSequenceMap& destination, const mpe::P
     int activeUaccValue = m_activeUaccValue;
     int emittedUaccSwitches = 0;
 
+    PreviousNotesByVoice previousNotes;
+    size_t emittedLegatoOverlaps = 0;
+
     for (const auto& evPair : events) {
         //! A text articulation / sound preset applies from its own timestamp, including to the notes
         //! emitted at the same timestamp
@@ -228,7 +242,8 @@ void VstSequencer::addPlaybackEvents(EventSequenceMap& destination, const mpe::P
         for (const mpe::PlaybackEvent& event : evPair.second) {
             if (std::holds_alternative<mpe::NoteEvent>(event)) {
                 addNoteEvent(destination, std::get<mpe::NoteEvent>(event), sostenutoTimeAndDurations,
-                             stickyUaccValue, activeUaccValue, emittedUaccSwitches);
+                             stickyUaccValue, activeUaccValue, emittedUaccSwitches,
+                             previousNotes, emittedLegatoOverlaps);
             } else if (std::holds_alternative<mpe::ControllerChangeEvent>(event)) {
                 addControlChangeEvent(destination, evPair.first, std::get<mpe::ControllerChangeEvent>(event));
             }
@@ -240,6 +255,11 @@ void VstSequencer::addPlaybackEvents(EventSequenceMap& destination, const mpe::P
     if (emittedUaccSwitches > 0 && !m_uaccSummaryLogged) {
         LOGI() << "UACC: emitted " << emittedUaccSwitches << " articulation switch(es) via CC32";
         m_uaccSummaryLogged = true;
+    }
+
+    if (emittedLegatoOverlaps > 0 && !m_legatoSummaryLogged) {
+        LOGI() << "LEGATO: extended " << emittedLegatoOverlaps << " previous note-off(s) to overlap the following note";
+        m_legatoSummaryLogged = true;
     }
 
     addSostenutoEvents(destination, sostenutoTimeAndDurations);
@@ -298,7 +318,8 @@ void VstSequencer::addMidiDynamicPoint(EventSequenceMap& destination, const mpe:
 
 void VstSequencer::addNoteEvent(EventSequenceMap& destination, const mpe::NoteEvent& noteEvent,
                                 SostenutoTimeAndDurations& sostenutoTimeAndDurations,
-                                const int stickyUaccValue, int& activeUaccValue, int& emittedUaccSwitches)
+                                const int stickyUaccValue, int& activeUaccValue, int& emittedUaccSwitches,
+                                PreviousNotesByVoice& previousNotes, size_t& emittedLegatoOverlaps)
 {
     const mpe::ArrangementContext& arrangementCtx = noteEvent.arrangementCtx();
     const int32_t noteId = noteIndex(noteEvent.pitchCtx().nominalPitchLevel);
@@ -334,6 +355,36 @@ void VstSequencer::addNoteEvent(EventSequenceMap& destination, const mpe::NoteEv
     if (arrangementCtx.hasEnd()) {
         destination[noteOffTimestamp].emplace_back(buildEvent(VstEvent::kNoteOffEvent, noteId, velocityFraction, tuning));
     }
+
+    //! Legato overlap: extend the previous note-off in the same voice past this note-on by a small,
+    //! interval-scaled amount, so the two samples actually sound joined. Only for a contiguous
+    //! previous note (no rest gap larger than LEGATO_MAX_REST_GAP_US) — never across a rest.
+    const mpe::voice_layer_idx_t voiceIdx = arrangementCtx.voiceLayerIndex;
+    PreviousNoteInfo& previous = previousNotes[voiceIdx];
+    if (noteEvent.expressionCtx().articulations.find(mpe::ArticulationType::Legato)
+        != noteEvent.expressionCtx().articulations.cend()
+        && previous.valid && previous.hasNoteOff) {
+        const mpe::timestamp_t gap = noteOnTimestamp - previous.noteOffTimestamp;
+        if (gap <= LEGATO_MAX_REST_GAP_US) {
+            const int intervalSemitones = std::abs(noteId - previous.noteId);
+            const mpe::timestamp_t previousDuration = previous.noteOffTimestamp - previous.noteOnTimestamp;
+            const mpe::timestamp_t overlap = legatoOverlapUs(intervalSemitones, previousDuration);
+            //! Land the previous note-off `overlap` past this note-on (also closing any small rest gap),
+            //! but never pull it earlier than it already is.
+            const mpe::timestamp_t targetOff = noteOnTimestamp + overlap;
+            if (overlap > 0 && targetOff > previous.noteOffTimestamp
+                && moveNoteOffEvent(destination, previous.noteId, previous.noteOffTimestamp, targetOff)) {
+                previous.noteOffTimestamp = targetOff;
+                ++emittedLegatoOverlaps;
+            }
+        }
+    }
+
+    previous.valid = true;
+    previous.noteId = noteId;
+    previous.noteOnTimestamp = noteOnTimestamp;
+    previous.noteOffTimestamp = noteOffTimestamp;
+    previous.hasNoteOff = arrangementCtx.hasEnd();
 
     for (const auto& artPair : noteEvent.expressionCtx().articulations) {
         if (artPair.first == mpe::ArticulationType::Standard) {
@@ -424,10 +475,37 @@ int VstSequencer::uaccValueForNote(const mpe::NoteEvent& noteEvent, const int st
 {
     const mpe::ArticulationMap& articulations = noteEvent.expressionCtx().articulations;
 
+    //! An explicitly chosen technique always wins. Standard ("ord"/arco) is the renderer's always-present
+    //! default marker, so it is skipped here: it must not block the duration heuristic below, nor a
+    //! sticky text articulation (pizz.) from winning.
     for (const auto& uaccPair : UACC_V2_ARTICULATION_VALUES) {
+        if (uaccPair.first == mpe::ArticulationType::Standard) {
+            continue;
+        }
+
         if (articulations.find(uaccPair.first) != articulations.cend()) {
             resolvedType = uaccPair.first;
             return uaccPair.second;
+        }
+    }
+
+    //! A sticky text articulation (e.g. "pizz.") still wins over the duration heuristic.
+    if (stickyValue != UACC_V2_BASE_VALUE) {
+        return stickyValue;
+    }
+
+    //! Duration-aware routing: no explicit technique, so pick the articulation by sounding duration
+    //! (actualDuration is already tempo-adjusted, in microseconds) and let a short note trigger a
+    //! short-sample articulation instead of the generic ord patch.
+    const mpe::timestamp_t durationUs = noteEvent.arrangementCtx().actualDuration;
+    if (durationUs > 0) {
+        if (durationUs < ARTICULATION_SPICCATO_MAX_US) {
+            resolvedType = mpe::ArticulationType::Staccatissimo;
+            return 42; // spiccato
+        }
+        if (durationUs < ARTICULATION_STACCATO_MAX_US) {
+            resolvedType = mpe::ArticulationType::Staccato;
+            return 44; // staccato
         }
     }
 
@@ -560,6 +638,37 @@ void VstSequencer::addSostenutoEvents(EventSequenceMap& destination, const Soste
 
 //! Hack to make keyswitches work until we have proper UI support
 //! see: https://github.com/musescore/MuseScore/issues/32150
+bool VstSequencer::moveNoteOffEvent(EventSequenceMap& destination, const int32_t noteId,
+                                    const mpe::timestamp_t fromTimestamp, const mpe::timestamp_t toTimestamp)
+{
+    if (fromTimestamp == toTimestamp) {
+        return false;
+    }
+
+    auto fromIt = destination.find(fromTimestamp);
+    if (fromIt == destination.end()) {
+        return false;
+    }
+
+    EventSequence& events = fromIt->second;
+    auto evIt = std::find_if(events.begin(), events.end(), [noteId](const EventType& e) {
+        if (!std::holds_alternative<VstEvent>(e)) {
+            return false;
+        }
+        const VstEvent& ve = std::get<VstEvent>(e);
+        return ve.type == VstEvent::kNoteOffEvent && ve.noteOff.pitch == noteId;
+    });
+    if (evIt == events.end()) {
+        return false;
+    }
+
+    const VstEvent noteOff = std::get<VstEvent>(*evIt);
+    events.erase(evIt);
+    destination[toTimestamp].emplace_back(noteOff);
+
+    return true;
+}
+
 void VstSequencer::sortNoteOnEventsByPitch(EventSequenceMap& destination)
 {
     for (auto& [_, seq] : destination) {

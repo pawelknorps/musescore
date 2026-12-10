@@ -376,7 +376,7 @@ inline std::vector<SampledDynamicPoint> sampleDynamicLevels(const DynamicLevelMa
             const float ratio = static_cast<float>(step) / static_cast<float>(steps + 1);
             result.push_back(SampledDynamicPoint {
                 it->first + static_cast<timestamp_t>(gap * ratio),
-                it->second + static_cast<dynamic_level_t>(delta * ratio),
+                static_cast<dynamic_level_t>(it->second + static_cast<dynamic_level_t>(delta * ratio)),
             });
         }
     }
