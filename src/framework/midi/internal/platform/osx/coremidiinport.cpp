@@ -24,6 +24,9 @@
 #include <CoreAudio/HostTime.h>
 #include <CoreServices/CoreServices.h>
 #include <CoreMIDI/CoreMIDI.h>
+#include <mach/mach_time.h>
+
+#include <chrono>
 
 #include "translation.h"
 #include "midierrors.h"
@@ -33,14 +36,20 @@
 using namespace muse;
 using namespace muse::midi;
 
-//! CoreMIDI timestamps are raw mach_absolute_time ticks. Convert to the steady_clock
-//! microsecond epoch used across the bridge (mach_absolute_time is the same clock).
+//! CoreMIDI timestamps are raw mach_absolute_time ticks. mach_absolute_time stops during
+//! system sleep, while std::chrono::steady_clock (CLOCK_MONOTONIC) keeps counting, so the
+//! two epochs drift after every sleep. Re-align against the current offset at arrival.
 static uint64_t hostTimeToSteadyMicros(uint64_t hostTime)
 {
     if (hostTime == 0) {
         return 0;
     }
-    return static_cast<uint64_t>(AudioConvertHostTimeToNanos(hostTime) / 1000ull);
+    using namespace std::chrono;
+    const uint64_t steadyNow = static_cast<uint64_t>(
+        duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count());
+    const uint64_t machNow = static_cast<uint64_t>(AudioConvertHostTimeToNanos(mach_absolute_time()) / 1000ull);
+    const uint64_t offset = steadyNow > machNow ? steadyNow - machNow : 0;
+    return static_cast<uint64_t>(AudioConvertHostTimeToNanos(hostTime) / 1000ull) + offset;
 }
 
 //#define DEBUG_COREMIDIINPORT

@@ -36,6 +36,7 @@
 #include <QVariantMap>
 
 #include "network/api/websocketserverapi.h"
+#include "global/settings.h"
 #include "log.h"
 
 #include "bridgescorewriter.h"
@@ -93,6 +94,23 @@ void BridgeServer::init()
 
     m_apiEngine = std::make_unique<muse::api::JsApiEngine>(&m_jsEngine, iocContext());
     m_server = std::make_unique<muse::network::api::WebSocketServerApi>(m_apiEngine.get());
+
+    //! The piano-roll bundle is served from a user-chosen directory (preference
+    //! application/bridge/staticDir; empty disables the route). The token is never
+    //! baked into the assets: /roll/bootstrap.json hands it out per launch.
+    QString staticDir = qEnvironmentVariable("MUSESCORE_BRIDGE_STATIC_DIR");
+    if (staticDir.isEmpty()) {
+        staticDir = muse::settings()->value(muse::Settings::Key("global", "application/bridge/staticDir")).toQString();
+    }
+    m_server->setStaticRoot(staticDir);
+    m_server->setBootstrapProvider([this]() {
+        const QJsonObject obj {
+            { "ws", QString("ws://127.0.0.1:%1").arg(port()) },
+            { "token", m_token },
+        };
+        return QJsonDocument(obj).toJson(QJsonDocument::Compact);
+    });
+
     m_server->listen(m_port, [this](int clientId) { onNewConnection(clientId); });
 
     m_revTimer.setSingleShot(true);

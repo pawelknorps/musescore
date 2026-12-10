@@ -48,7 +48,7 @@ if (MUSE_MODULE_NETWORK_WEBSOCKET)
     )
 
     target_compile_definitions(muse_network PRIVATE MUSE_MODULE_NETWORK_WEBSOCKET)
-    target_link_libraries(muse_network PRIVATE Qt::WebSockets)
+    target_link_libraries(muse_network PRIVATE Qt::WebSockets Qt::HttpServer)
 endif()
 
 if (MUSE_MODULE_NETWORK_TESTS)

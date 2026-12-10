@@ -77,8 +77,8 @@ if (QT_ADD_LINGUISTTOOLS)
 endif()
 
 if(QT_ADD_WEBSOCKET)
-    list(APPEND qt_components WebSockets)
-    list(APPEND QT_LIBRARIES Qt::WebSockets)
+    list(APPEND qt_components WebSockets HttpServer)
+    list(APPEND QT_LIBRARIES Qt::WebSockets Qt::HttpServer)
 endif()
 
 if (OS_IS_WASM)

@@ -22,11 +22,15 @@
 #pragma once
 
 #include <functional>
+#include <memory>
 
 #include "global/api/apiobject.h"
 
 class QWebSocket;
-class QWebSocketServer;
+class QHttpServer;
+class QTcpServer;
+class QHttpServerRequest;
+class QHttpServerResponder;
 namespace muse::network::api {
 class WebSocketServerApi : public muse::api::ApiObject
 {
@@ -34,6 +38,8 @@ class WebSocketServerApi : public muse::api::ApiObject
 public:
     using ConnectCallback = std::function<void(int id)>;
     using MessageCallback = std::function<void(int id, const QString& message)>;
+    //! Returns the bootstrap JSON body; called per request so the token stays per-launch.
+    using BootstrapProvider = std::function<QByteArray()>;
 
     WebSocketServerApi(muse::api::IApiEngine* e);
     ~WebSocketServerApi();
@@ -50,8 +56,9 @@ public:
     int port() const;
     void close(int id);
 
-private slots:
-    void onNewConnection();
+    //! Static bundle over HTTP, served on the same loopback port. Empty root disables it.
+    void setStaticRoot(const QString& root);
+    void setBootstrapProvider(BootstrapProvider provider);
 
 private:
     struct SocketData {
@@ -61,10 +68,17 @@ private:
     };
 
     void doListen(int port);
+    void configureServer();
+    void addClient(QWebSocket* socket);
+    void handleHttpRequest(const QHttpServerRequest& request, QHttpServerResponder& responder);
 
-    QWebSocketServer* m_server = nullptr;
+    std::unique_ptr<QHttpServer> m_http;
+    QTcpServer* m_tcp = nullptr;
     QJSValue m_onNewConnected;
     ConnectCallback m_onNewConnectedCpp;
     std::map<int /*id*/, SocketData> m_clients;
+
+    QString m_staticRoot;
+    BootstrapProvider m_bootstrapProvider;
 };
 }
