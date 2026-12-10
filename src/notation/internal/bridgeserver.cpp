@@ -27,13 +27,24 @@
 #include <cmath>
 
 #include <QCoreApplication>
+#include <QDateTime>
+#include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonValue>
 #include <QRandomGenerator>
+#include <QSaveFile>
+#include <QStringList>
 #include <QUrl>
+
+#include <errno.h>
 #include <QVariantMap>
+
+#if defined(Q_OS_UNIX)
+#include <signal.h>
+#endif
 
 #include "network/api/websocketserverapi.h"
 #include "global/settings.h"
@@ -45,6 +56,7 @@
 #include "notation/imasternotation.h"
 #include "notation/inotationplayback.h"
 #include "notation/inotationelements.h"
+#include "project/inotationproject.h"
 
 #include "engraving/dom/score.h"
 #include "engraving/dom/segment.h"
@@ -86,18 +98,15 @@ BridgeServer::~BridgeServer()
 void BridgeServer::init()
 {
     const QString envPort = qEnvironmentVariable("MUSESCORE_BRIDGE_PORT");
-    if (!envPort.isEmpty()) {
-        m_port = envPort.toInt();
-    }
-
-    loadToken();
+    const bool forcedPort = !envPort.isEmpty();
+    const int startPort = forcedPort ? envPort.toInt() : DEFAULT_PORT;
 
     m_apiEngine = std::make_unique<muse::api::JsApiEngine>(&m_jsEngine, iocContext());
     m_server = std::make_unique<muse::network::api::WebSocketServerApi>(m_apiEngine.get());
 
     //! The piano-roll bundle is served from a user-chosen directory (preference
-    //! application/bridge/staticDir; empty disables the route). The token is never
-    //! baked into the assets: /roll/bootstrap.json hands it out per launch.
+    //! application/bridge/staticDir; empty disables the static routes). The token is
+    //! never baked into the assets: /roll/bootstrap.json hands it out per launch.
     QString staticDir = qEnvironmentVariable("MUSESCORE_BRIDGE_STATIC_DIR");
     if (staticDir.isEmpty()) {
         staticDir = muse::settings()->value(muse::Settings::Key("global", "application/bridge/staticDir")).toQString();
@@ -110,18 +119,42 @@ void BridgeServer::init()
         };
         return QJsonDocument(obj).toJson(QJsonDocument::Compact);
     });
+    m_server->setInstancesProvider([this]() { return instancesRegistryJson(); });
 
-    m_server->listen(m_port, [this](int clientId) { onNewConnection(clientId); });
+    const auto onConnect = [this](int clientId) { onNewConnection(clientId); };
+
+    //! NOTE Two instances on one machine must both expose a bridge, so without an
+    //! explicit MUSESCORE_BRIDGE_PORT pick the first free port in 8766..8775.
+    if (forcedPort) {
+        m_server->listen(startPort, onConnect);
+    } else {
+        for (int p = DEFAULT_PORT; p < DEFAULT_PORT + 10; ++p) {
+            m_server->listen(p, onConnect);
+            if (m_server->isListening()) {
+                break;
+            }
+        }
+    }
 
     m_revTimer.setSingleShot(true);
     QObject::connect(&m_revTimer, &QTimer::timeout, [this]() { publishScoreRev(); });
 
     if (!m_server->isListening()) {
-        LOGE() << "bridge: failed to listen on 127.0.0.1:" << m_port;
+        LOGE() << "bridge: failed to listen on 127.0.0.1:" << startPort;
         return;
     }
 
-    LOGI() << "bridge: listening on 127.0.0.1:" << m_server->port() << ", token file: " << m_tokenFile;
+    m_port = m_server->port();
+    loadToken(m_port);
+
+    //! Single startup line: operators (and the regression harness) locate the port
+    //! and the token file from here.
+    LOGI() << "bridge: listening on 127.0.0.1:" << m_port << ", token file: " << m_tokenFile;
+
+    writeInstanceRegistry();
+    //! Drop entries left behind by instances that were SIGKILLed (their destructors
+    //! never ran). Done at startup and on every instances.json read.
+    instancesRegistryJson();
 
     m_statePublisher = std::make_unique<BridgeStatePublisher>(iocContext(), [this](const QJsonObject& obj) {
         broadcast(obj);
@@ -134,6 +167,7 @@ void BridgeServer::init()
 
 void BridgeServer::deinit()
 {
+    removeInstanceRegistry();
     m_revTimer.stop();
     m_server.reset();
     m_statePublisher.reset();
@@ -150,24 +184,124 @@ int BridgeServer::port() const
     return m_server ? m_server->port() : m_port;
 }
 
-void BridgeServer::loadToken()
+QString BridgeServer::tokenPathForPort(int port) const
+{
+    return (globalConfiguration()->appConfigPath() + QString("/bridge-token-%1").arg(port)).toQString();
+}
+
+void BridgeServer::loadToken(int port)
 {
     const QString envToken = qEnvironmentVariable("MUSESCORE_BRIDGE_TOKEN");
     const QString envFile = qEnvironmentVariable("MUSESCORE_BRIDGE_TOKEN_FILE");
 
-    m_tokenFile = envFile.isEmpty()
-                  ? (globalConfiguration()->appConfigPath() + "/bridge-token").toQString()
-                  : envFile;
     m_token = envToken.isEmpty() ? generateToken() : envToken;
+    m_tokenFile = envFile.isEmpty() ? tokenPathForPort(port) : envFile;
 
-    QFile file(m_tokenFile);
+    const auto writeToken = [this](const QString& path) {
+        QFile file(path);
+        if (!file.open(QFile::WriteOnly | QFile::Truncate)) {
+            LOGE() << "bridge: cannot write token file: " << path;
+            return;
+        }
+        file.write(m_token.toLatin1());
+        file.close();
+        QFile::setPermissions(path, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+    };
+
+    writeToken(m_tokenFile);
+
+    //! NOTE Keep the legacy unversioned path for the default port so existing
+    //! clients (and scripts) that read `bridge-token` keep working; higher ports
+    //! are always discoverable via `bridge-token-<port>` / the instance registry.
+    if (envFile.isEmpty() && port == DEFAULT_PORT) {
+        writeToken((globalConfiguration()->appConfigPath() + "/bridge-token").toQString());
+    }
+}
+
+void BridgeServer::writeInstanceRegistry()
+{
+    const QString dir = (globalConfiguration()->appConfigPath() + "/bridge-instances").toQString();
+    QDir().mkpath(dir);
+    m_registryFile = QString("%1/%2.json").arg(dir).arg(QCoreApplication::applicationPid());
+
+    QString title;
+    QString path;
+    if (m_notation) {
+        title = m_notation->name();
+        if (const project::INotationProject* prj = m_notation->project()) {
+            path = prj->path().toQString();
+        }
+    }
+
+    const QJsonObject obj {
+        { "pid", static_cast<qint64>(QCoreApplication::applicationPid()) },
+        { "port", port() },
+        { "token", m_token },
+        { "scoreTitle", title },
+        { "scorePath", path },
+        { "mtime", QDateTime::currentMSecsSinceEpoch() },
+    };
+
+    //! NOTE Atomic replace (tmp + rename): a reader must never see a half-written
+    //! entry while the app is starting or rewriting its metadata.
+    QSaveFile file(m_registryFile);
     if (!file.open(QFile::WriteOnly | QFile::Truncate)) {
-        LOGE() << "bridge: cannot write token file: " << m_tokenFile;
+        LOGE() << "bridge: cannot write instance registry: " << m_registryFile;
         return;
     }
-    file.write(m_token.toLatin1());
-    file.close();
-    QFile::setPermissions(m_tokenFile, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+    file.write(QJsonDocument(obj).toJson(QJsonDocument::Compact));
+    if (!file.commit()) {
+        LOGE() << "bridge: cannot commit instance registry: " << m_registryFile;
+    }
+}
+
+void BridgeServer::removeInstanceRegistry()
+{
+    if (m_registryFile.isEmpty()) {
+        return;
+    }
+    QFile::remove(m_registryFile);
+    m_registryFile.clear();
+}
+
+QByteArray BridgeServer::instancesRegistryJson() const
+{
+    const QString dir = (globalConfiguration()->appConfigPath() + "/bridge-instances").toQString();
+    QJsonArray instances;
+
+    const QStringList files = QDir(dir).entryList({ "*.json" }, QDir::Files);
+    for (const QString& name : files) {
+        const QString filePath = QDir(dir).filePath(name);
+        QFile file(filePath);
+        if (!file.open(QFile::ReadOnly)) {
+            continue;
+        }
+        const QJsonDocument doc = QJsonDocument::fromJson(file.readAll());
+        file.close();
+        if (!doc.isObject()) {
+            QFile::remove(filePath);
+            continue;
+        }
+
+        const QJsonObject obj = doc.object();
+        const qint64 pid = static_cast<qint64>(obj.value("pid").toDouble());
+        bool alive = false;
+#if defined(Q_OS_UNIX)
+        //! EPERM means the process exists but is owned by someone else: keep it.
+        errno = 0;
+        alive = pid > 0 && (::kill(static_cast<pid_t>(pid), 0) == 0 || errno != ESRCH);
+#else
+        alive = pid > 0;
+#endif
+        if (!alive) {
+            //! Stale entry from a crashed instance: drop it on read.
+            QFile::remove(filePath);
+            continue;
+        }
+        instances.append(obj);
+    }
+
+    return QJsonDocument(instances).toJson(QJsonDocument::Compact);
 }
 
 void BridgeServer::bindNotation()
@@ -177,10 +311,19 @@ void BridgeServer::bindNotation()
         return;
     }
     m_notation = notation;
+    writeInstanceRegistry();
 
     if (!notation) {
         return;
     }
+
+    //! Keep the discovered metadata honest when the user opens/saves another file
+    //! in the same window (the PID and port do not change).
+    if (const project::INotationProject* prj = notation->project()) {
+        prj->pathChanged().onNotify(this, [this]() { writeInstanceRegistry(); });
+        prj->displayNameChanged().onNotify(this, [this]() { writeInstanceRegistry(); });
+    }
+    notation->notationChanged().onNotify(this, [this]() { writeInstanceRegistry(); });
 
     notation->midiInput()->liveNotesChanged().onReceive(this,
                                                         [this](const std::vector<INotationMidiInput::LiveNote>& notes) {

@@ -68,8 +68,15 @@ public:
     QString tokenFilePath() const { return m_tokenFile; }
 
 private:
-    void loadToken();
+    void loadToken(int port);
+    QString tokenPathForPort(int port) const;
     void bindNotation();
+
+    //! Per-instance discovery: bridge-instances/<pid>.json, written on start and
+    //! on score bind, removed on clean exit, and pruned of dead PIDs when read.
+    void writeInstanceRegistry();
+    void removeInstanceRegistry();
+    QByteArray instancesRegistryJson() const;
 
     void onNewConnection(int clientId);
     void onMessage(int clientId, const QString& message);
@@ -97,6 +104,7 @@ private:
 
     QString m_token;
     QString m_tokenFile;
+    QString m_registryFile;
     int m_port = 8766;
     std::set<int> m_authenticated;
 
