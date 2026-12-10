@@ -83,6 +83,7 @@ private:
 
     void handleHello(int clientId, const QJsonObject& request);
     void handleSeek(int clientId, const QJsonObject& request);
+    void handleOpenScore(int clientId, const QJsonObject& request);
     void handleLoop(int clientId, const QJsonObject& request);
     void handleMixer(int clientId, const QJsonObject& request);
     void handleMetronome(int clientId, const QJsonObject& request);

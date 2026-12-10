@@ -401,6 +401,8 @@ void BridgeServer::onMessage(int clientId, const QString& message)
         handleHello(clientId, request);
     } else if (type == "score.get") {
         sendScore(clientId, request);
+    } else if (type == "score.open") {
+        handleOpenScore(clientId, request);
     } else if (type == "transport.play") {
         dispatcher()->dispatch("play-start");
     } else if (type == "transport.stop") {
@@ -439,6 +441,21 @@ void BridgeServer::handleHello(int clientId, const QJsonObject& request)
     sendJson(clientId, reply);
 
     sendScore(clientId, request);
+}
+
+void BridgeServer::handleOpenScore(int clientId, const QJsonObject& request)
+{
+    //! Lets a client (the MIDI streamer, the piano roll) open a score without GUI automation.
+    //! The path is local-file only; anything else is rejected rather than handed to the opener.
+    const QString path = request.value("path").toString();
+    if (path.isEmpty()) {
+        sendError(clientId, request, "bad_request", "score.open needs a path");
+        return;
+    }
+
+    const QUrl url = QUrl::fromLocalFile(path);
+    dispatcher()->dispatch("file-open", muse::actions::ActionData::make_arg1<QUrl>(url));
+    LOGI() << "bridge: score.open requested" << path;
 }
 
 void BridgeServer::handleSeek(int clientId, const QJsonObject& request)
