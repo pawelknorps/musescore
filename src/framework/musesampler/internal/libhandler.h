@@ -27,8 +27,11 @@
 #include <string>
 #include <variant>
 
+#include <QtCore/qglobal.h>
+
 #include "dlib.h"
 #include "apitypes.h"
+#include "crossprocesslock.h"
 
 #include "types/version.h"
 
@@ -40,6 +43,15 @@ public:
 
     bool loadLib(const io::path_t& path)
     {
+        if (qEnvironmentVariableIsSet("MUSESCORE_NO_MUSESAMPLER")) {
+            static const bool logged = [] {
+                LOGI() << "MUSESCORE_NO_MUSESAMPLER set, skipping MuseSampler";
+                return true;
+            }();
+            (void)logged;
+            return false;
+        }
+
         m_lib = muse::loadLib(path);
         return m_lib != nullptr;
     }
@@ -293,6 +305,11 @@ public:
             return false;
         }
 
+        // The closed library must not be initialised while another process is
+        // tearing it down (or initialising it): its global state lives in the
+        // dylib and its static destructors crash on concurrent entry.
+        CrossProcessLock lock;
+
         const std::variant<ms_InitResult, ms_Result> initResult = initLib();
         if (const ms_InitResult* result = std::get_if<ms_InitResult>(&initResult)) {
             if (*result != ms_InitResult_OK) {
@@ -318,6 +335,11 @@ public:
         IF_ASSERT_FAILED(m_lib) {
             return;
         }
+
+        // Teardown is the dangerous half: ms_deinit + dlclose in one process
+        // while another initialises the same dylib aborts in
+        // __cxa_decrement_exception_refcount. Guard it with the same lock.
+        CrossProcessLock lock;
 
         if (deinitLib) {
             if (deinitLib() != ms_Result_OK) {

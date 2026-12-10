@@ -37,6 +37,7 @@ target_sources(muse_musesampler PRIVATE
     internal/musesamplerconfiguration.cpp
     internal/musesamplerconfiguration.h
     internal/apitypes.h
+    internal/crossprocesslock.h
     internal/libhandler.h
     internal/musesampleruiactions.cpp
     internal/musesampleruiactions.h
