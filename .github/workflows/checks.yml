@@ -3,11 +3,15 @@ name: 'CI: checks'
 # Fast feedback job: configure the tree and list the CTest suite. No compile.
 # Plus a MIDI regression harness job.
 #
-# Harness status: the out-of-tree harness lives locally at
-# /Users/pawelknorps/Code/musescore-regression-harness and currently has NO
-# public remote (git remote -v is empty). We therefore cannot clone it from CI.
-# The job below is a workflow_dispatch placeholder carrying a TODO; do not
-# enable it until a public repository URL exists.
+# Harness status: the harness lives in the private repo
+# pawelknorps/musescore-regression-harness. The job below clones it with the
+# MUSE_HARNESS_TOKEN secret, downloads the newest successful build artifact from
+# build.yml, then runs two gates:
+#   1. parallel-init stress: 8 concurrent exports, asserting no SIGABRT and no new
+#      .ips crash report (this is the MuseSampler flock regression test);
+#   2. the 75-case MIDI regression suite at --jobs 8.
+# Without the secret the job warns and skips; a workflow_dispatch that asks for it
+# fails loudly instead of pretending it ran.
 
 on:
   pull_request:
@@ -83,19 +87,59 @@ jobs:
           fi
 
   midi-regression-harness:
-    name: MIDI regression harness
-    # TODO: enable once /Users/pawelknorps/Code/musescore-regression-harness has a
-    # PUBLIC remote (currently no origin). Then replace the placeholder step with:
-    #   - actions/checkout the harness repo
-    #   - pip install -r requirements.txt
-    #   - build/package MuseScoreStudio (needs a build job or released artifact)
-    #   - ./scripts/run.sh <path-to-mscore>
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_midi_harness }}
-    runs-on: ubuntu-22.04
-    timeout-minutes: 60
+    name: MIDI regression harness (75 cases + parallel stress)
+    runs-on: macos-14
+    timeout-minutes: 45
+    if: ${{ github.event_name != 'pull_request' }}
+    env:
+      HARNESS_TOKEN: ${{ secrets.MUSE_HARNESS_TOKEN }}
     steps:
-      - name: Placeholder
+      - name: Check harness token
+        id: token
         run: |
-          echo "::error::MIDI regression harness is not wired up: its repository is not public."
-          echo "See TODO in .github/workflows/checks.yml"
+          if [ -z "$HARNESS_TOKEN" ]; then
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::MUSE_HARNESS_TOKEN is not set; skipping the MIDI harness"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout harness (private)
+        if: steps.token.outputs.ok == 'true'
+        run: |
+          git clone --depth 1 \
+            "https://x-access-token:${HARNESS_TOKEN}@github.com/pawelknorps/musescore-regression-harness.git" harness
+
+      - name: Fetch newest MuseScore build artifact
+        if: steps.token.outputs.ok == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          RUN_ID="$(gh run list --workflow=build.yml --status success --limit 1 --json databaseId --jq '.[0].databaseId')"
+          if [ -z "$RUN_ID" ]; then
+            echo "::error::no successful build.yml run found to take the binary from"
+            exit 1
+          fi
+          gh run download "$RUN_ID" -n MuseScoreStudio-macos-arm64 -D artifact
+          ditto -x -k artifact/MuseScoreStudio-macos-arm64.zip app
+          test -x app/mscore.app/Contents/MacOS/mscore
+
+      - name: Parallel-init stress (8 concurrent exports, zero aborts)
+        if: steps.token.outputs.ok == 'true'
+        run: |
+          python3 harness/scripts/stress_parallel.py \
+            --mscore app/mscore.app/Contents/MacOS/mscore \
+            --score harness/cases/midi01.mscx \
+            --jobs 8 --rounds 2 --json stress.json
+          cat stress.json
+
+      - name: MIDI regression suite (75 cases, --jobs 8)
+        if: steps.token.outputs.ok == 'true'
+        run: |
+          python3 harness/scripts/run.sh app/mscore.app/Contents/MacOS/mscore --jobs 8 --timeout 180
+
+      - name: Fail loudly when the harness was explicitly requested but cannot run
+        if: steps.token.outputs.ok != 'true' && github.event_name == 'workflow_dispatch'
+        run: |
+          echo "::error::MUSE_HARNESS_TOKEN missing; the MIDI harness cannot clone the private repo"
           exit 1
