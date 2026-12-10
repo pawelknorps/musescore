@@ -54,11 +54,17 @@ public:
     QString origin(int id) const;
     bool isListening() const;
     int port() const;
+    //! Port of the most recently bound server in this process (0 if none).
+    //! Used to give per-instance human-readable names (e.g. Link Audio peers).
+    static int lastListenPort();
     void close(int id);
 
     //! Static bundle over HTTP, served on the same loopback port. Empty root disables it.
     void setStaticRoot(const QString& root);
     void setBootstrapProvider(BootstrapProvider provider);
+    //! Body for GET /roll/instances.json (the per-instance registry). Served even
+    //! when no static root is configured.
+    void setInstancesProvider(BootstrapProvider provider);
 
 private:
     struct SocketData {
@@ -80,5 +86,6 @@ private:
 
     QString m_staticRoot;
     BootstrapProvider m_bootstrapProvider;
+    BootstrapProvider m_instancesProvider;
 };
 }

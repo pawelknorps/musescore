@@ -23,8 +23,10 @@
 #include "linksession.h"
 
 #include <cmath>
+#include <string>
 
 #include "log.h"
+#include "network/api/websocketserverapi.h"
 
 using namespace mu::link;
 
@@ -59,7 +61,14 @@ void LinkSession::setAudioEnabled(bool enabled)
 
     if (enabled) {
         m_link.enableLinkAudio(true);
-        m_sink = std::make_unique<ableton::LinkAudioSink>(m_link, "MuseScore", 8192);
+        //! NOTE Two instances share the Link session; include the bridge port so
+        //! they are distinguishable in Live's Link settings. The default port keeps
+        //! the historical name.
+        const int bridgePort = muse::network::api::WebSocketServerApi::lastListenPort();
+        const std::string peerName = (bridgePort == 0 || bridgePort == 8766)
+                                     ? std::string("MuseScore")
+                                     : "MuseScore (" + std::to_string(bridgePort) + ")";
+        m_sink = std::make_unique<ableton::LinkAudioSink>(m_link, peerName, 8192);
         m_audioEnabled.store(true);
         LOGI() << "Link Audio enabled";
     } else {

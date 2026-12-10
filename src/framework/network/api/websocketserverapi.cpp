@@ -43,6 +43,7 @@ using namespace muse::network::api;
 static const QString ROLL_PREFIX = QStringLiteral("/roll/");
 
 static int sClientLastId = 2000;
+static int sLastListenPort = 0;
 
 namespace {
 QByteArray mimeForPath(const QString& path)
@@ -122,6 +123,11 @@ void WebSocketServerApi::setStaticRoot(const QString& root)
 void WebSocketServerApi::setBootstrapProvider(BootstrapProvider provider)
 {
     m_bootstrapProvider = std::move(provider);
+}
+
+void WebSocketServerApi::setInstancesProvider(BootstrapProvider provider)
+{
+    m_instancesProvider = std::move(provider);
 }
 
 void WebSocketServerApi::listen(int port, QJSValue onNewConnected)
@@ -208,7 +214,10 @@ void WebSocketServerApi::doListen(int port)
         LOGE() << "failed to bind HTTP server on port " << port;
         m_http.reset();
         m_tcp = nullptr;
+        return;
     }
+
+    sLastListenPort = m_tcp->serverPort();
 }
 
 void WebSocketServerApi::addClient(QWebSocket* socket)
@@ -251,8 +260,9 @@ void WebSocketServerApi::addClient(QWebSocket* socket)
 void WebSocketServerApi::handleHttpRequest(const QHttpServerRequest& request, QHttpServerResponder& responder)
 {
     const QString path = request.url().path();
+    const bool rollPath = path == "/roll" || path.startsWith(ROLL_PREFIX);
 
-    if (m_staticRoot.isEmpty() || (path != "/roll" && !path.startsWith(ROLL_PREFIX))) {
+    if (!rollPath) {
         responder.write(QHttpServerResponder::StatusCode::NotFound);
         return;
     }
@@ -263,13 +273,35 @@ void WebSocketServerApi::handleHttpRequest(const QHttpServerRequest& request, QH
         return;
     }
 
+    //! NOTE The bootstrap and instance registry are generated per launch, not read
+    //! from the (optional) static bundle, so they answer even without a static dir.
     if (path == "/roll/bootstrap.json") {
         if (!m_bootstrapProvider) {
-            responder.write(QHttpServerResponder::StatusCode::NotFound);
+            writeBody(responder, QHttpServerResponder::StatusCode::NotFound,
+                      "not found", "text/plain; charset=utf-8", "no-store");
             return;
         }
         writeBody(responder, QHttpServerResponder::StatusCode::Ok,
                   m_bootstrapProvider(), "application/json; charset=utf-8", "no-store");
+        return;
+    }
+
+    if (path == "/roll/instances.json") {
+        if (!m_instancesProvider) {
+            writeBody(responder, QHttpServerResponder::StatusCode::NotFound,
+                      "not found", "text/plain; charset=utf-8", "no-store");
+            return;
+        }
+        writeBody(responder, QHttpServerResponder::StatusCode::Ok,
+                  m_instancesProvider(), "application/json; charset=utf-8", "no-store");
+        return;
+    }
+
+    //! NOTE With no static dir configured the bundle routes are not served. Answer
+    //! with an explicit 404 + no-store so a client never hangs or caches the miss.
+    if (m_staticRoot.isEmpty()) {
+        writeBody(responder, QHttpServerResponder::StatusCode::NotFound,
+                  "no static bundle configured", "text/plain; charset=utf-8", "no-store");
         return;
     }
 
@@ -407,6 +439,11 @@ bool WebSocketServerApi::isListening() const
 int WebSocketServerApi::port() const
 {
     return m_tcp ? m_tcp->serverPort() : 0;
+}
+
+int WebSocketServerApi::lastListenPort()
+{
+    return sLastListenPort;
 }
 
 void WebSocketServerApi::close(int id)
