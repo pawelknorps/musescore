@@ -92,7 +92,7 @@ jobs:
         uses: jurplel/install-qt-action@v4
         with:
           version: ${{ env.QT_VERSION }}
-          modules: 'qtwebsockets qtshadertools qt5compat'
+          modules: 'qtnetworkauth qtwebsockets qtshadertools qt5compat'
           cache: true
 
       - name: ccache
