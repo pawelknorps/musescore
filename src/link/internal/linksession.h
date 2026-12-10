@@ -63,7 +63,8 @@ public:
     std::chrono::microseconds now() const;
 
     //! Called from the audio thread with the final interleaved output block.
-    void writeAudio(const float* interleaved, std::size_t numFrames, std::size_t numChannels,
+    //! Returns true when the block was committed to a subscriber.
+    bool writeAudio(const float* interleaved, std::size_t numFrames, std::size_t numChannels,
                     std::uint32_t sampleRate, double secondsAtBufferBegin);
 
     void setNumPeersCallback(std::function<void(std::size_t)> callback);

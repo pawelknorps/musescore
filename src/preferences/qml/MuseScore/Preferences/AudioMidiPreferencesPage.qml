@@ -152,6 +152,7 @@ PreferencesPage {
         AbletonLinkSection {
             abletonLinkEnabled: audioMidiModel.abletonLinkEnabled
             abletonLinkAudioEnabled: audioMidiModel.abletonLinkAudioEnabled
+            abletonLinkMuteLocalOutput: audioMidiModel.abletonLinkMuteLocalOutput
             peerCount: audioMidiModel.abletonLinkPeerCount
 
             navigation.section: root.navigationSection
@@ -162,6 +163,9 @@ PreferencesPage {
             }
             onAbletonLinkAudioEnabledChangeRequested: function(enabled) {
                 audioMidiModel.abletonLinkAudioEnabled = enabled
+            }
+            onAbletonLinkMuteLocalOutputChangeRequested: function(mute) {
+                audioMidiModel.abletonLinkMuteLocalOutput = mute
             }
         }
     }

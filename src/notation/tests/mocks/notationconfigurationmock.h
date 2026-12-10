@@ -155,6 +155,10 @@ public:
     MOCK_METHOD(void, setAbletonLinkAudioEnabled, (bool), (override));
     MOCK_METHOD(muse::async::Notification, abletonLinkAudioEnabledChanged, (), (const, override));
 
+    MOCK_METHOD(bool, isAbletonLinkMuteLocalOutput, (), (const, override));
+    MOCK_METHOD(void, setAbletonLinkMuteLocalOutput, (bool), (override));
+    MOCK_METHOD(muse::async::Notification, abletonLinkMuteLocalOutputChanged, (), (const, override));
+
     MOCK_METHOD(bool, startNoteInputAtSelectedNoteRestWhenPressingMidiKey, (), (const, override));
     MOCK_METHOD(void, setStartNoteInputAtSelectedNoteRestWhenPressingMidiKey, (bool), (override));
     MOCK_METHOD(muse::async::Notification, startNoteInputAtSelectedNoteRestWhenPressingMidiKeyChanged, (), (const, override));

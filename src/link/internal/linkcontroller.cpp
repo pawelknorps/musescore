@@ -92,8 +92,17 @@ void LinkController::init()
         applyAudioState();
     });
 
+    notationConfiguration()->abletonLinkMuteLocalOutputChanged().onNotify(this, [this]() {
+        applyAudioState();
+    });
+
     ensureTapRegistered();
     applyEnabledState();
+
+    // Settings defaults (registered by the notation module) may not exist yet when this
+    // module initialises, so re-apply once the event loop starts to pick up the stored
+    // "mute local output" preference.
+    QTimer::singleShot(0, this, [this]() { applyAudioState(); });
 }
 
 void LinkController::deinit()
@@ -101,7 +110,9 @@ void LinkController::deinit()
     m_session.setAudioEnabled(false);
     if (audioEngine()) {
         audioEngine()->setOutputTapEnabled(false);
+        audioEngine()->setOutputTapMuteLocal(false);
     }
+    m_localMonitorMuted = false;
 }
 
 std::size_t LinkController::numPeers() const
@@ -127,7 +138,9 @@ void LinkController::applyEnabledState()
         m_session.setEnabled(false);
         if (audioEngine()) {
             audioEngine()->setOutputTapEnabled(false);
+            audioEngine()->setOutputTapMuteLocal(false);
         }
+        m_localMonitorMuted = false;
         m_anchorValid = false;
         m_pendingInitialTempo = false;
         m_peers = 0;
@@ -165,6 +178,15 @@ void LinkController::applyAudioState()
     m_session.setAudioEnabled(wantAudio);
     if (audioEngine()) {
         audioEngine()->setOutputTapEnabled(wantAudio);
+
+        // Silencing local output is only meaningful while streaming: with no stream the
+        // user would otherwise hear nothing at all.
+        const bool muteLocal = wantAudio && notationConfiguration()->isAbletonLinkMuteLocalOutput();
+        audioEngine()->setOutputTapMuteLocal(muteLocal);
+        if (muteLocal && !m_localMonitorMuted) {
+            LOGI() << "Link Audio: local monitor muted, audio goes to the session only";
+        }
+        m_localMonitorMuted = muteLocal;
     }
 }
 
@@ -175,8 +197,8 @@ void LinkController::ensureTapRegistered()
     }
 
     audioEngine()->setOutputTap([this](const float* interleaved, size_t numFrames, size_t numChannels,
-                                       uint32_t sampleRate, double secondsAtBufferBegin) {
-        m_session.writeAudio(interleaved, numFrames, numChannels, sampleRate, secondsAtBufferBegin);
+                                       uint32_t sampleRate, double secondsAtBufferBegin) -> bool {
+        return m_session.writeAudio(interleaved, numFrames, numChannels, sampleRate, secondsAtBufferBegin);
     });
     m_tapRegistered = true;
     LOGI() << "Link Audio output tap registered";

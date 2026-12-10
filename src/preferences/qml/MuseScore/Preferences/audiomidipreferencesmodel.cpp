@@ -152,6 +152,10 @@ void AudioMidiPreferencesModel::init()
         emit abletonLinkAudioEnabledChanged();
     });
 
+    notationConfiguration()->abletonLinkMuteLocalOutputChanged().onNotify(this, [this]() {
+        emit abletonLinkMuteLocalOutputChanged();
+    });
+
     if (linkController()) {
         linkController()->numPeersChanged().onNotify(this, [this]() {
             emit abletonLinkPeerCountChanged();
@@ -350,6 +354,20 @@ void AudioMidiPreferencesModel::setAbletonLinkAudioEnabled(bool enabled)
     }
 
     notationConfiguration()->setAbletonLinkAudioEnabled(enabled);
+}
+
+bool AudioMidiPreferencesModel::abletonLinkMuteLocalOutput() const
+{
+    return notationConfiguration()->isAbletonLinkMuteLocalOutput();
+}
+
+void AudioMidiPreferencesModel::setAbletonLinkMuteLocalOutput(bool mute)
+{
+    if (mute == abletonLinkMuteLocalOutput()) {
+        return;
+    }
+
+    notationConfiguration()->setAbletonLinkMuteLocalOutput(mute);
 }
 
 int AudioMidiPreferencesModel::abletonLinkPeerCount() const

@@ -127,11 +127,11 @@ std::chrono::microseconds LinkSession::now() const
     return m_link.clock().micros();
 }
 
-void LinkSession::writeAudio(const float* interleaved, std::size_t numFrames, std::size_t numChannels,
+bool LinkSession::writeAudio(const float* interleaved, std::size_t numFrames, std::size_t numChannels,
                              std::uint32_t sampleRate, double secondsAtBufferBegin)
 {
     if (!m_audioEnabled.load(std::memory_order_relaxed) || !m_sink) {
-        return;
+        return false;
     }
 
     ableton::LinkAudioSink::BufferHandle handle(*m_sink);
@@ -141,12 +141,12 @@ void LinkSession::writeAudio(const float* interleaved, std::size_t numFrames, st
         if (dropped % 1000 == 0) {
             LOGI() << "Link Audio: no subscriber, dropped" << dropped << "buffers";
         }
-        return;
+        return false;
     }
 
     const std::size_t totalSamples = numFrames * numChannels;
     if (totalSamples > handle.maxNumSamples) {
-        return;
+        return false;
     }
 
     for (std::size_t i = 0; i < totalSamples; ++i) {
@@ -186,6 +186,7 @@ void LinkSession::writeAudio(const float* interleaved, std::size_t numFrames, st
     } else if (committed % 5000 == 0) {
         LOGI() << "Link Audio: committed" << committed << "buffers";
     }
+    return true;
 }
 
 void LinkSession::setNumPeersCallback(std::function<void(std::size_t)> callback)

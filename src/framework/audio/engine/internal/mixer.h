@@ -84,10 +84,11 @@ public:
 
     samples_t process(float* outBuffer, samples_t samplesPerChannel) override;
 
-    using OutputTap = std::function<void (const float* interleaved, size_t numFrames, size_t numChannels,
+    using OutputTap = std::function<bool (const float* interleaved, size_t numFrames, size_t numChannels,
                                           uint32_t sampleRate, double secondsAtBufferBegin)>;
     void setOutputTap(OutputTap tap);
     void setOutputTapEnabled(bool enabled);
+    void setOutputTapMuteLocal(bool mute);
 
 private:
     using TracksData = std::map<TrackId, std::vector<float> >;
@@ -140,6 +141,7 @@ private:
 
     std::shared_ptr<OutputTap> m_outputTap;
     std::atomic<bool> m_outputTapEnabled = false;
+    std::atomic<bool> m_outputTapMuteLocal = false;
 };
 
 using MixerPtr = std::shared_ptr<Mixer>;

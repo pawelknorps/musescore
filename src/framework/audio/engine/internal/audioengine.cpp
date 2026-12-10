@@ -235,6 +235,14 @@ void AudioEngine::setOutputTapEnabled(bool enabled)
     m_mixer->setOutputTapEnabled(enabled);
 }
 
+void AudioEngine::setOutputTapMuteLocal(bool mute)
+{
+    IF_ASSERT_FAILED(m_mixer) {
+        return;
+    }
+    m_mixer->setOutputTapMuteLocal(mute);
+}
+
 void AudioEngine::processAudioData()
 {
     ONLY_AUDIO_ENGINE_THREAD;

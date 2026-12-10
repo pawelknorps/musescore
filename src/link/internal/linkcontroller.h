@@ -94,5 +94,6 @@ private:
     std::size_t m_peers = 0;
     muse::async::Notification m_numPeersChanged;
     bool m_tapRegistered = false;
+    bool m_localMonitorMuted = false;
 };
 }

@@ -29,10 +29,12 @@ BaseSection {
 
     property alias abletonLinkEnabled: abletonLinkToggle.checked
     property alias abletonLinkAudioEnabled: abletonLinkAudioToggle.checked
+    property alias abletonLinkMuteLocalOutput: abletonLinkMuteLocalToggle.checked
     property int peerCount: 0
 
     signal abletonLinkEnabledChangeRequested(bool enabled)
     signal abletonLinkAudioEnabledChangeRequested(bool enabled)
+    signal abletonLinkMuteLocalOutputChangeRequested(bool mute)
 
     title: qsTrc("preferences", "Ableton Link")
 
@@ -76,6 +78,22 @@ BaseSection {
 
         onToggled: {
             root.abletonLinkAudioEnabledChangeRequested(!checked)
+        }
+    }
+
+    ToggleButton {
+        id: abletonLinkMuteLocalToggle
+
+        enabled: root.abletonLinkAudioEnabled
+        width: (parent && parent.width > 0) ? parent.width : 650
+
+        text: qsTrc("preferences", "Mute MuseScore output (monitor through Live)")
+
+        navigation.name: "AbletonLinkMuteLocalOutputToggle"
+        navigation.panel: root.navigation
+
+        onToggled: {
+            root.abletonLinkMuteLocalOutputChangeRequested(!checked)
         }
     }
 }

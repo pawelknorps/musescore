@@ -230,6 +230,11 @@ void Mixer::setOutputTapEnabled(bool enabled)
     m_outputTapEnabled.store(enabled, std::memory_order_relaxed);
 }
 
+void Mixer::setOutputTapMuteLocal(bool mute)
+{
+    m_outputTapMuteLocal.store(mute, std::memory_order_relaxed);
+}
+
 samples_t Mixer::process(float* outBuffer, samples_t samplesPerChannel)
 {
     ONLY_AUDIO_ENGINE_THREAD;
@@ -286,8 +291,13 @@ samples_t Mixer::process(float* outBuffer, samples_t samplesPerChannel)
             const double secsPerBlock = m_outputSpec.sampleRate > 0
                                         ? static_cast<double>(samplesPerChannel) / m_outputSpec.sampleRate : 0.0;
             const double secsAtBegin = static_cast<double>(playbackPosition()) / 1000000.0 - secsPerBlock;
-            (*tap)(outBuffer, samplesPerChannel, m_outputSpec.audioChannelCount,
-                   m_outputSpec.sampleRate, secsAtBegin);
+            const bool consumed = (*tap)(outBuffer, samplesPerChannel, m_outputSpec.audioChannelCount,
+                                         m_outputSpec.sampleRate, secsAtBegin);
+            // Stream got the real samples; only now silence the local speakers so the
+            // session is heard once. Muting when nobody subscribes would mean no audio at all.
+            if (consumed && m_outputTapMuteLocal.load(std::memory_order_relaxed)) {
+                std::fill(outBuffer, outBuffer + samplesPerChannel * m_outputSpec.audioChannelCount, 0.f);
+            }
         }
     }
 

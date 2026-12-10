@@ -69,6 +69,7 @@ class AudioMidiPreferencesModel : public QObject, public muse::Contextable, publ
 
     Q_PROPERTY(bool abletonLinkEnabled READ abletonLinkEnabled WRITE setAbletonLinkEnabled NOTIFY abletonLinkEnabledChanged)
     Q_PROPERTY(bool abletonLinkAudioEnabled READ abletonLinkAudioEnabled WRITE setAbletonLinkAudioEnabled NOTIFY abletonLinkAudioEnabledChanged)
+    Q_PROPERTY(bool abletonLinkMuteLocalOutput READ abletonLinkMuteLocalOutput WRITE setAbletonLinkMuteLocalOutput NOTIFY abletonLinkMuteLocalOutputChanged)
     Q_PROPERTY(int abletonLinkPeerCount READ abletonLinkPeerCount NOTIFY abletonLinkPeerCountChanged)
 
     muse::GlobalInject<muse::audio::IAudioConfiguration> audioConfiguration;
@@ -115,6 +116,7 @@ public:
 
     bool abletonLinkEnabled() const;
     bool abletonLinkAudioEnabled() const;
+    bool abletonLinkMuteLocalOutput() const;
     int abletonLinkPeerCount() const;
 
 public slots:
@@ -131,6 +133,7 @@ public slots:
 
     void setAbletonLinkEnabled(bool enabled);
     void setAbletonLinkAudioEnabled(bool enabled);
+    void setAbletonLinkMuteLocalOutput(bool mute);
 
 signals:
     void currentAudioApiIndexChanged(int index);
@@ -151,6 +154,7 @@ signals:
 
     void abletonLinkEnabledChanged();
     void abletonLinkAudioEnabledChanged();
+    void abletonLinkMuteLocalOutputChanged();
     void abletonLinkPeerCountChanged();
 
 private:
