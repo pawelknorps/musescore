@@ -23,6 +23,8 @@
 #ifndef MU_ENGRAVING_SWING_H
 #define MU_ENGRAVING_SWING_H
 
+#include "types/fraction.h"
+
 namespace mu::engraving {
 class Chord;
 struct SwingParameters;
@@ -40,6 +42,12 @@ public:
 
     static ChordDurationAdjustment applySwing(const Chord* chord, const SwingParameters& params);
     static void swingAdjustParams(const Chord* chord, const SwingParameters& params, int& onTime, int& gateTime);
+
+    /// Applies the same swing transform to an arbitrary chordrest-like position (e.g. a chord symbol),
+    /// described by its tick within the measure (including the anacrusis offset) and its nominal duration.
+    /// `subdivided` tells whether the position falls on a subdivided beat that must not swing.
+    static ChordDurationAdjustment applySwing(const Fraction& tickInMeasure, int actualTicks, bool subdivided,
+                                              const SwingParameters& params);
 };
 }
 

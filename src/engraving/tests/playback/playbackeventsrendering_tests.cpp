@@ -26,6 +26,7 @@
 #include "mpe/tests/utils/articulationutils.h"
 
 #include "engraving/dom/note.h"
+#include "engraving/dom/harmony.h"
 #include "engraving/dom/measure.h"
 #include "engraving/dom/part.h"
 #include "engraving/dom/segment.h"
@@ -3665,6 +3666,93 @@ TEST_F(Engraving_PlaybackEventsRendererTests, HandbellsLetVibrate)
             }
         }
     }
+
+    delete score;
+}
+
+static std::vector<const Harmony*> findHarmonies(const Score* score)
+{
+    std::vector<const Harmony*> harmonies;
+    for (MeasureBase* mb = score->first(); mb; mb = mb->next()) {
+        if (!mb->isMeasure()) {
+            continue;
+        }
+
+        const Measure* measure = toMeasure(mb);
+        for (const Segment* segment = measure->first(); segment; segment = segment->next()) {
+            for (const EngravingItem* annotation : segment->annotations()) {
+                if (annotation->isHarmony()) {
+                    harmonies.push_back(toHarmony(annotation));
+                }
+            }
+        }
+    }
+
+    return harmonies;
+}
+
+/**
+ * @brief Engraving_PlaybackEventsRendererTests, Harmony_Swing_8th
+ * @details Chord symbols placed on the second eighth of a beat must follow the same swing as
+ *          notation: at 60% swing an eighth off-beat is delayed by 10% of a beat.
+ *          Straight: 250000us / 750000us. Swung: 300000us / 800000us (4/4, 120 bpm).
+ */
+TEST_F(Engraving_PlaybackEventsRendererTests, Harmony_Swing_8th)
+{
+    Score* straightScore = ScoreRW::readScore(
+        PLAYBACK_EVENTS_RENDERING_DIR + "harmony_straight_8th/harmony_straight_8th.mscx");
+    ASSERT_TRUE(straightScore);
+    std::vector<const Harmony*> straightHarmonies = findHarmonies(straightScore);
+    ASSERT_EQ(straightHarmonies.size(), 2);
+
+    PlaybackEventsMap straightResult;
+    PlaybackContextPtr straightCtx = std::make_shared<PlaybackContext>();
+    m_renderer.renderChordSymbol(straightHarmonies[0], 0, m_defaultProfile, straightCtx, straightResult);
+    m_renderer.renderChordSymbol(straightHarmonies[1], 0, m_defaultProfile, straightCtx, straightResult);
+    ASSERT_EQ(straightResult.size(), 2);
+    EXPECT_EQ(straightResult.begin()->first, 250000);
+    EXPECT_EQ(std::next(straightResult.begin())->first, 750000);
+
+    Score* swingScore = ScoreRW::readScore(
+        PLAYBACK_EVENTS_RENDERING_DIR + "harmony_swing_8th/harmony_swing_8th.mscx");
+    ASSERT_TRUE(swingScore);
+    std::vector<const Harmony*> swingHarmonies = findHarmonies(swingScore);
+    ASSERT_EQ(swingHarmonies.size(), 2);
+
+    PlaybackEventsMap swingResult;
+    PlaybackContextPtr swingCtx = std::make_shared<PlaybackContext>();
+    m_renderer.renderChordSymbol(swingHarmonies[0], 0, m_defaultProfile, swingCtx, swingResult);
+    m_renderer.renderChordSymbol(swingHarmonies[1], 0, m_defaultProfile, swingCtx, swingResult);
+    ASSERT_EQ(swingResult.size(), 2);
+
+    // 60% swing: 48 ticks of delay at 480 ticks/quarter => +50000us
+    constexpr mpe::timestamp_t offBeatShift = 50000;
+    EXPECT_EQ(swingResult.begin()->first, 250000 + offBeatShift);
+    EXPECT_EQ(std::next(swingResult.begin())->first, 750000 + offBeatShift);
+
+    delete straightScore;
+    delete swingScore;
+}
+
+/**
+ * @brief Engraving_PlaybackEventsRendererTests, Harmony_Swing_16th
+ * @details 16th swing moves a 16th off-beat by 24 ticks at 60% => +25000us.
+ */
+TEST_F(Engraving_PlaybackEventsRendererTests, Harmony_Swing_16th)
+{
+    Score* score = ScoreRW::readScore(
+        PLAYBACK_EVENTS_RENDERING_DIR + "harmony_swing_16th/harmony_swing_16th.mscx");
+    ASSERT_TRUE(score);
+    std::vector<const Harmony*> harmonies = findHarmonies(score);
+    ASSERT_EQ(harmonies.size(), 2);
+
+    PlaybackEventsMap result;
+    PlaybackContextPtr ctx = std::make_shared<PlaybackContext>();
+    m_renderer.renderChordSymbol(harmonies[0], 0, m_defaultProfile, ctx, result);
+    ASSERT_EQ(result.size(), 1);
+
+    // Straight 16th off-beat at tick 120 is 125000us; swung by 24 ticks => 150000us
+    EXPECT_EQ(result.begin()->first, 150000);
 
     delete score;
 }

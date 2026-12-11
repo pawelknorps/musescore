@@ -26,10 +26,13 @@
 
 #include "dom/chord.h"
 #include "dom/harmony.h"
+#include "dom/measure.h"
 #include "dom/note.h"
+#include "dom/segment.h"
 #include "dom/sig.h"
-#include "dom/tempo.h"
 #include "dom/staff.h"
+#include "dom/swing.h"
+#include "dom/tempo.h"
 #include "dom/utils.h"
 
 #include "utils/arrangementutils.h"
@@ -143,10 +146,28 @@ void PlaybackEventsRenderer::renderChordSymbol(const Harmony* chordSymbol,
     int positionTickWithOffset = positionTick + ticksPositionOffset;
 
     timestamp_t eventTimestamp = timestampFromTicks(score, positionTickWithOffset);
-    PlaybackEventList& events = result[eventTimestamp];
 
     int durationTicks = realized.getActualDuration(positionTickWithOffset).ticks();
     duration_t duration = timestampFromTicks(score, positionTickWithOffset + durationTicks) - eventTimestamp;
+
+    // Chord symbols must follow the same swing as notation. Apply the shared Swing transform
+    // to the harmony onset/duration, driven by the same staff/style swing state.
+    const SwingParameters swing = staff->swing(chordSymbol->tick());
+    if (swing.isOn()) {
+        const Measure* measure = chordSymbol->getParentSeg() ? chordSymbol->getParentSeg()->measure() : nullptr;
+        Fraction tickInMeasure = Fraction::fromTicks(positionTickWithOffset);
+        if (measure) {
+            tickInMeasure += measure->anacrusisOffset() - measure->tick();
+        }
+
+        const bool subdivided = durationTicks < swing.swingUnit;
+        const Swing::ChordDurationAdjustment swingAdjustment = Swing::applySwing(tickInMeasure, durationTicks, subdivided, swing);
+
+        eventTimestamp = static_cast<timestamp_t>(eventTimestamp + duration * swingAdjustment.remainingDurationMultiplier);
+        duration = static_cast<duration_t>(duration * swingAdjustment.durationMultiplier);
+    }
+
+    PlaybackEventList& events = result[eventTimestamp];
 
     voice_layer_idx_t voiceIdx = static_cast<voice_layer_idx_t>(chordSymbol->voice());
     staff_layer_idx_t staffIdx = static_cast<staff_layer_idx_t>(chordSymbol->staffIdx());
