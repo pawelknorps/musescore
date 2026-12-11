@@ -190,6 +190,7 @@ void NotationActionController::init()
     registerAction("nonuplet", [this]() { putTuplet(9); }, &Controller::noteOrRestSelected);
     registerAction("custom-tuplet", &Controller::putTuplet, &Controller::noteOrRestSelected);
     registerAction("tuplet-dialog", &Controller::openTupletOtherDialog, &Controller::noteOrRestSelected);
+    registerAction("tuplet-across-barline", &Controller::putTupletAcrossBarline);
 
     registerAction("put-note", &Controller::putNote);
     registerAction("remove-note", &Controller::removeNote);
@@ -1031,6 +1032,20 @@ void NotationActionController::putTuplet(int tupletCount)
     }
 
     putTuplet(options);
+}
+
+void NotationActionController::putTupletAcrossBarline()
+{
+    TRACEFUNC;
+
+    auto interaction = currentNotationInteraction();
+    if (!interaction) {
+        return;
+    }
+
+    // The ratio is derived from the selection by Score::cmdTupletAcrossBarline.
+    TupletOptions options;
+    interaction->addTupletAcrossBarline(options);
 }
 
 void NotationActionController::doubleNoteInputDuration()

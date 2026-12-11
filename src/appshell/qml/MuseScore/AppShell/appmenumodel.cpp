@@ -705,7 +705,8 @@ MenuItemList AppMenuModel::makeTupletsItems()
         makeMenuItem("septuplet"),
         makeMenuItem("octuplet"),
         makeMenuItem("nonuplet"),
-        makeMenuItem("tuplet-dialog")
+        makeMenuItem("tuplet-dialog"),
+        makeMenuItem("tuplet-across-barline")
     };
 
     return items;

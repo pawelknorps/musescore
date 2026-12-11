@@ -4717,6 +4717,234 @@ void Score::cmdCreateTuplet(ChordRest* ocr, Tuplet* tuplet)
 }
 
 //---------------------------------------------------------
+//   cmdTupletAcrossBarline
+//
+//   A tuplet cannot cross a barline in this model, so a
+//   cross-barline tuplet is written as one legal tuplet per
+//   measure: identical ratio, number only on the first one,
+//   no brackets, and a tie between the last chord of a
+//   fragment and the first chord of the next one.
+//
+//   The selection supplies the span (and, for chords, the
+//   pitches to fill the fragments with). Rests stay rests and
+//   are not tied. All of it is a single undo step.
+//---------------------------------------------------------
+
+MsError Score::cmdTupletAcrossBarline(const Fraction& requestedRatio)
+{
+    Selection& sel = selection();
+    std::vector<ChordRest*> sources;
+    Fraction startTick(-1, 1);
+    Fraction endTick(-1, 1);
+    Fraction ratio = requestedRatio;
+    bool selectedTuplet = false;
+
+    if (sel.isRange()) {
+        if (sel.staffEnd() - sel.staffStart() != 1) {
+            MScore::setError(MsError::TUPLET_CROSS_VOICE_SELECTION);
+            return MsError::TUPLET_CROSS_VOICE_SELECTION;
+        }
+        const staff_idx_t staffIdx = sel.staffStart();
+        startTick = sel.tickStart();
+        endTick = sel.tickEnd();
+        for (Segment* s = tick2segment(startTick, false, SegmentType::ChordRest); s && s->tick() < endTick;
+             s = s->next1(SegmentType::ChordRest)) {
+            for (voice_idx_t v = 1; v < VOICES; ++v) {
+                if (s->element(staff2track(staffIdx) + v)) {
+                    MScore::setError(MsError::TUPLET_CROSS_VOICE_SELECTION);
+                    return MsError::TUPLET_CROSS_VOICE_SELECTION;
+                }
+            }
+            EngravingItem* e = s->element(staff2track(staffIdx));
+            if (e && e->isChordRest()) {
+                sources.push_back(toChordRest(e));
+            }
+        }
+    } else {
+        std::set<ChordRest*> uniq;
+        for (EngravingItem* e : sel.elements()) {
+            EngravingItem* item = e->isNote() ? e->parentItem() : e;
+            if (item->isTuplet()) {
+                Tuplet* t = toTuplet(item);
+                if (t->tuplet()) {
+                    MScore::setError(MsError::TUPLET_NESTED_SELECTION);
+                    return MsError::TUPLET_NESTED_SELECTION;
+                }
+                ratio = t->ratio();
+                selectedTuplet = true;
+                for (DurationElement* de : t->elements()) {
+                    if (de->isChordRest()) {
+                        uniq.insert(toChordRest(de));
+                    }
+                }
+                continue;
+            }
+            if (item->isChordRest()) {
+                uniq.insert(toChordRest(item));
+            }
+        }
+        sources.assign(uniq.begin(), uniq.end());
+    }
+
+    if (sources.empty()) {
+        MScore::setError(MsError::NO_CHORD_REST_SELECTED);
+        return MsError::NO_CHORD_REST_SELECTED;
+    }
+
+    std::sort(sources.begin(), sources.end(), [](const ChordRest* a, const ChordRest* b) {
+        return a->tick() < b->tick();
+    });
+
+    const track_idx_t track = sources.front()->track();
+    for (ChordRest* cr : sources) {
+        if (cr->isGrace() || (cr->isChord() && !toChord(cr)->graceNotes().empty())) {
+            MScore::setError(MsError::TUPLET_GRACE_SELECTION);
+            return MsError::TUPLET_GRACE_SELECTION;
+        }
+        if (cr->track() != track) {
+            MScore::setError(MsError::TUPLET_CROSS_VOICE_SELECTION);
+            return MsError::TUPLET_CROSS_VOICE_SELECTION;
+        }
+        if (!selectedTuplet && cr->tuplet()) {
+            MScore::setError(MsError::TUPLET_NESTED_SELECTION);
+            return MsError::TUPLET_NESTED_SELECTION;
+        }
+    }
+
+    if (!sel.isRange()) {
+        startTick = sources.front()->tick();
+        endTick = sources.back()->tick() + sources.back()->actualTicks();
+    }
+
+    Measure* firstMeasure = tick2measure(startTick);
+    if (!firstMeasure || endTick <= firstMeasure->endTick()) {
+        MScore::setError(MsError::NO_BARLINES_CROSSED);
+        return MsError::NO_BARLINES_CROSSED;
+    }
+    if (!lastMeasure() || endTick > lastMeasure()->endTick()) {
+        MScore::setError(MsError::INSUFFICIENT_MEASURES);
+        return MsError::INSUFFICIENT_MEASURES;
+    }
+
+    if (ratio.numerator() <= 0 || ratio.denominator() <= 0) {
+        const int n = static_cast<int>(sources.size());
+        if (n < 2) {
+            MScore::setError(MsError::TUPLET_INVALID_RATIO);
+            return MsError::TUPLET_INVALID_RATIO;
+        }
+        int m = 1;
+        while (m * 2 < n) {
+            m *= 2;
+        }
+        ratio = Fraction(n, m);
+    }
+    ratio = ratio.reduced();
+    const int num = ratio.numerator();
+    const int den = ratio.denominator();
+    if (num < 2 || den < 1 || (den & (den - 1)) != 0) {
+        MScore::setError(MsError::TUPLET_INVALID_RATIO);
+        return MsError::TUPLET_INVALID_RATIO;
+    }
+
+    const bool ownCommand = !undoStack()->hasActiveCommand();
+    if (ownCommand) {
+        startCmd(TranslatableString("undoableAction", "Tuplet across barline"));
+    }
+
+    auto rollback = [&](MsError err) {
+        MScore::setError(err);
+        if (ownCommand) {
+            endCmd(true);
+        }
+        return err;
+    };
+
+    for (ChordRest* cr : sources) {
+        undoRemoveElement(cr);
+    }
+
+    std::vector<Tuplet*> fragments;
+    Fraction tick = startTick;
+    Measure* measure = firstMeasure;
+    while (tick < endTick) {
+        Fraction fragEnd = measure->endTick();
+        if (fragEnd > endTick) {
+            fragEnd = endTick;
+        }
+        const Fraction fragTicks = fragEnd - tick;
+        Fraction baseLenFraction = fragTicks / den;
+        baseLenFraction.reduce();
+        if (!TDuration::isValid(baseLenFraction)) {
+            return rollback(MsError::TUPLET_INVALID_RATIO);
+        }
+        const TDuration baseLen(baseLenFraction);
+
+        Tuplet* tuplet = Factory::createTuplet(measure);
+        tuplet->setRatio(ratio);
+        tuplet->setTicks(fragTicks);
+        tuplet->setBaseLen(baseLen);
+        tuplet->setTrack(track);
+        tuplet->setTick(tick);
+        tuplet->setParent(measure);
+        const bool first = fragments.empty();
+        tuplet->setNumberType(first ? TupletNumberType::SHOW_NUMBER : TupletNumberType::NO_TEXT);
+        tuplet->setBracketType(TupletBracketType::SHOW_NO_BRACKET);
+        tuplet->setPropertyFlags(Pid::NUMBER_TYPE, PropertyFlags::UNSTYLED);
+        tuplet->setPropertyFlags(Pid::BRACKET_TYPE, PropertyFlags::UNSTYLED);
+
+        const Fraction elementTicks = fragTicks / num;
+        const size_t sourceBase = fragments.size() * size_t(num);
+        for (int i = 0; i < num; ++i) {
+            const Fraction elementTick = tick + elementTicks * i;
+            const size_t sourceIndex = sourceBase + size_t(i);
+            if (sourceIndex < sources.size() && sources[sourceIndex]->isChord()) {
+                addChord(elementTick, baseLen, toChord(sources[sourceIndex]), false, tuplet);
+            } else {
+                addRest(elementTick, track, baseLen, tuplet);
+            }
+        }
+
+        fragments.push_back(tuplet);
+        tick = fragEnd;
+        if (tick < endTick) {
+            measure = measure->nextMeasure();
+            if (!measure) {
+                return rollback(MsError::INSUFFICIENT_MEASURES);
+            }
+        }
+    }
+
+    for (size_t i = 0; i + 1 < fragments.size(); ++i) {
+        const std::vector<DurationElement*>& aEls = fragments[i]->elements();
+        const std::vector<DurationElement*>& bEls = fragments[i + 1]->elements();
+        if (aEls.empty() || bEls.empty()) {
+            continue;
+        }
+        DurationElement* lastEl = aEls.back();
+        DurationElement* firstEl = bEls.front();
+        if (!lastEl->isChord() || !firstEl->isChord()) {
+            continue;
+        }
+        Chord* lastChord = toChord(lastEl);
+        Chord* firstChord = toChord(firstEl);
+        for (Note* n1 : lastChord->notes()) {
+            for (Note* n2 : firstChord->notes()) {
+                if (n1->pitch() == n2->pitch()) {
+                    createAndAddTie(n1, n2);
+                    break;
+                }
+            }
+        }
+    }
+
+    if (ownCommand) {
+        endCmd();
+    }
+    MScore::setError(MsError::MS_NO_ERROR);
+    return MsError::MS_NO_ERROR;
+}
+
+//---------------------------------------------------------
 //   cmdExchangeVoice
 //---------------------------------------------------------
 

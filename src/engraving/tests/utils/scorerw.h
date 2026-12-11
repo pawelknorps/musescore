@@ -46,6 +46,7 @@ public:
     static bool saveScore(Score* score, const String& name);
     static bool saveScore(Score* score, const String& name, ExportFunc exportFunc);
     static EngravingItem* writeReadElement(EngravingItem* element);
+    static muse::ByteArray writeElement(const EngravingItem* element);
     static bool saveMimeData(muse::ByteArray mimeData, const String& saveName);
 
 private:

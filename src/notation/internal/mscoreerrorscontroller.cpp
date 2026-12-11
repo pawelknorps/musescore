@@ -187,6 +187,26 @@ void MScoreErrorsController::checkAndShowMScoreError()
         title = muse::trc("notation", "Can’t explode or implode");
         message = muse::trc("notation", "Cannot explode or implode between different local time signatures");
         break;
+    case MsError::NO_BARLINES_CROSSED:
+        title = muse::trc("notation", "Selection does not cross a barline");
+        message = muse::trc("notation", "Select notes or rests that span at least one barline and retry.");
+        break;
+    case MsError::TUPLET_CROSS_VOICE_SELECTION:
+        title = muse::trc("notation", "Can’t create a tuplet across a barline");
+        message = muse::trc("notation", "Select notes or rests from a single voice and retry.");
+        break;
+    case MsError::TUPLET_NESTED_SELECTION:
+        title = muse::trc("notation", "Can’t create a tuplet across a barline");
+        message = muse::trc("notation", "The selection is already part of a tuplet.");
+        break;
+    case MsError::TUPLET_GRACE_SELECTION:
+        title = muse::trc("notation", "Can’t create a tuplet across a barline");
+        message = muse::trc("notation", "Grace notes cannot be used in a cross-barline tuplet.");
+        break;
+    case MsError::TUPLET_INVALID_RATIO:
+        title = muse::trc("notation", "Can’t create a tuplet across a barline");
+        message = muse::trc("notation", "The tuplet ratio does not fit this span.");
+        break;
     }
 
     m_currentDialogError = err;

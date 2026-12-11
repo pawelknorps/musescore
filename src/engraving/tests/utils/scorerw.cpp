@@ -151,6 +151,19 @@ EngravingItem* ScoreRW::writeReadElement(EngravingItem* element)
     return element;
 }
 
+muse::ByteArray ScoreRW::writeElement(const EngravingItem* element)
+{
+    EngravingItem* item = const_cast<EngravingItem*>(element);
+    Buffer buffer;
+    buffer.open(IODevice::WriteOnly);
+    XmlWriter xml(&buffer);
+    xml.startDocument();
+    rw::RWRegister::writer(item->iocContext())->writeItem(item, xml);
+    xml.flush();
+    buffer.close();
+    return buffer.data();
+}
+
 bool ScoreRW::saveMimeData(muse::ByteArray mimeData, const String& saveName)
 {
     File f(saveName);

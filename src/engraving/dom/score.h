@@ -887,6 +887,7 @@ public:
     void enterRest(const TDuration& d, InputState* externalInputState = nullptr);
     void addInterval(int, const std::vector<Note*>&);
     void cmdCreateTuplet(ChordRest*, Tuplet*);
+    MsError cmdTupletAcrossBarline(const Fraction& ratio = Fraction());
     void removeAudio();
 
     bool autoLayoutEnabled() const;

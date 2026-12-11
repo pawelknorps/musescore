@@ -5809,6 +5809,21 @@ void NotationInteraction::addTupletToSelectedChordRests(const TupletOptions& opt
     apply();
 }
 
+void NotationInteraction::addTupletAcrossBarline(const TupletOptions& options)
+{
+    if (selection()->isNone()) {
+        return;
+    }
+
+    startEdit(TranslatableString("undoableAction", "Tuplet across barline"));
+    const MsError err = score()->cmdTupletAcrossBarline(options.ratio);
+    if (err != MsError::MS_NO_ERROR) {
+        rollback();
+        return;
+    }
+    apply();
+}
+
 void NotationInteraction::addBeamToSelectedChordRests(BeamMode mode)
 {
     if (selection()->isNone()) {
