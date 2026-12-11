@@ -1574,14 +1574,18 @@ void CompatMidiRendererInternal::renderScore(EventsHolder& events, const Context
     m_context = context;
     PitchWheelRenderer pitchWheelRender(g_wheelSpec);
 
-    score->updateSwing();
-    score->updateCapo();
+    // Excerpt/part scores share their measures with the master score, and the rendered
+    // note events are collected from those master elements. Swing (and gate time) must be
+    // written to the same notes that are about to be collected, otherwise part exports lose it.
+    Score* eventsScore = score->isMaster() ? score : score->masterScore();
+    eventsScore->updateSwing();
+    eventsScore->updateCapo();
 
     if (!m_context.useDefaultArticulations) {
         fillArticulationsInfo();
     }
 
-    CompatMidiRender::createPlayEvents(score, score->firstMeasure(), nullptr, m_context);
+    CompatMidiRender::createPlayEvents(eventsScore, eventsScore->firstMeasure(), nullptr, m_context);
 
     score->updateChannel();
     fillScoreVelocities(score, m_context);

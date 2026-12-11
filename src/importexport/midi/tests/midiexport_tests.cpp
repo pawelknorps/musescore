@@ -20,9 +20,12 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include <algorithm>
+#include <cmath>
 #include <memory>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -39,8 +42,19 @@
 #include "engraving/compat/midi/event.h"
 #include "engraving/compat/midi/compatmidirender.h"
 #include "engraving/compat/midi/compatmidirenderinternal.h"
+#include "engraving/dom/chord.h"
+#include "engraving/dom/note.h"
 #include "engraving/dom/masterscore.h"
+#include "engraving/dom/measure.h"
+#include "engraving/dom/segment.h"
+#include "engraving/dom/staff.h"
 #include "engraving/types/types.h"
+#include "engraving/types/constants.h"
+
+#include "engraving/playback/playbackeventsrenderer.h"
+#include "engraving/playback/renderingcontext.h"
+
+#include "mpe/events.h"
 
 #include "engraving/tests/utils/scorecomp.h"
 #include "engraving/tests/utils/scorerw.h"
@@ -386,6 +400,150 @@ TEST_F(MidiExportTests, partExportPreservesSustain)
         << "The piano-part export should contain one sustain-on event.";
     EXPECT_EQ(sustainOffCount, 1)
         << "The piano-part export should contain one sustain-off event.";
+}
+
+struct NoteOn
+{
+    int tick = 0;
+    int pitch = 0;
+};
+
+static std::vector<NoteOn> readNoteOns(const std::string& midiFile)
+{
+    QFile in(QString::fromUtf8(midiFile));
+    EXPECT_TRUE(in.open(QIODevice::ReadOnly)) << in.errorString().toStdString();
+
+    MidiFile midi;
+    EXPECT_TRUE(midi.read(&in));
+
+    std::vector<NoteOn> noteOns;
+    for (const MidiTrack& track : midi.tracks()) {
+        for (const auto& [tick, event] : track.events()) {
+            if (event.type() == ME_NOTEON && event.velo() > 0) {
+                noteOns.push_back({ tick, event.pitch() });
+            }
+        }
+    }
+
+    return noteOns;
+}
+
+static std::vector<NoteOn> exportNoteOns(Score* score, const std::string& midiFile)
+{
+    EXPECT_TRUE(saveMidi(score, midiFile));
+    return readNoteOns(midiFile);
+}
+
+// The score is an eighth-note comping pattern with an eighth-note swing marking (70%).
+// The second eighth of the beat must be exported on the same swung position that
+// playback uses, for both the full score and an extracted part.
+TEST_F(MidiExportTests, midiExportAppliesSwingToPart)
+{
+    std::unique_ptr<MasterScore> score {
+        ScoreRW::readScore(MIDI_EXPORT_DATA_DIR + u"/testSwing8thSimple.mscx")
+    };
+    ASSERT_TRUE(score);
+    score->doLayout();
+    score->rebuildMidiMapping();
+
+    const std::vector<NoteOn> fullScoreOns = exportNoteOns(score.get(), "testSwingFull.mid");
+
+    Score* part = TestUtils::createPart(score.get(), 0);
+    ASSERT_TRUE(part);
+    part->doLayout();
+    score->rebuildMidiMapping();
+
+    const std::vector<NoteOn> partOns = exportNoteOns(part, "testSwingPart.mid");
+
+    ASSERT_GE(fullScoreOns.size(), 2u);
+    ASSERT_EQ(partOns.size(), fullScoreOns.size());
+    for (size_t i = 0; i < fullScoreOns.size(); ++i) {
+        EXPECT_EQ(partOns[i].tick, fullScoreOns[i].tick) << "part note " << i;
+        EXPECT_EQ(partOns[i].pitch, fullScoreOns[i].pitch) << "part note " << i;
+    }
+
+    // 70% swing with an eighth-note swing unit: the second eighth starts at 336
+    // (0.7 * 480) instead of the straight 240.
+    EXPECT_EQ(fullScoreOns[0].tick, 0);
+    EXPECT_EQ(fullScoreOns[1].tick, 336);
+
+    // The exporter must agree with what the playback renderer produces for the same chord.
+    score->updateSwing();
+    const Chord* swungChord = score->firstMeasure()->findChord(Fraction::fromTicks(240), 0);
+    ASSERT_TRUE(swungChord);
+
+    mpe::PlaybackEventsMap playbackEvents;
+    PlaybackEventsRenderer renderer;
+    renderer.render(swungChord, 0, std::make_shared<mpe::ArticulationsProfile>(),
+                    std::make_shared<PlaybackContext>(), playbackEvents);
+    ASSERT_EQ(playbackEvents.size(), 1u);
+
+    const mpe::NoteEvent& playbackEvent = std::get<mpe::NoteEvent>(playbackEvents.begin()->second.front());
+    const double ticksPerMicrosecond = static_cast<double>(Constants::DIVISION) / 500000.0; // 120 BPM
+    const int playbackTick = static_cast<int>(std::lround(playbackEvent.arrangementCtx().nominalTimestamp * ticksPerMicrosecond));
+    EXPECT_EQ(playbackTick, fullScoreOns[1].tick);
+}
+
+TEST_F(MidiExportTests, midiExportWithoutSwingStaysStraight)
+{
+    std::unique_ptr<MasterScore> score {
+        ScoreRW::readScore(MIDI_EXPORT_DATA_DIR + u"/testSwingOff.mscx")
+    };
+    ASSERT_TRUE(score);
+    score->doLayout();
+    score->rebuildMidiMapping();
+
+    const std::vector<NoteOn> noteOns = exportNoteOns(score.get(), "testSwingOff.mid");
+
+    ASSERT_GE(noteOns.size(), 2u);
+    EXPECT_EQ(noteOns[0].tick, 0);
+    EXPECT_EQ(noteOns[1].tick, 240);
+}
+
+// Notes that are not on the binary swing grid (tuplets) must keep their original ticks.
+TEST_F(MidiExportTests, midiExportSwingLeavesTupletsUntouched)
+{
+    std::unique_ptr<MasterScore> score {
+        ScoreRW::readScore(MIDI_EXPORT_DATA_DIR + u"/testSwing8thTriplets.mscx")
+    };
+    ASSERT_TRUE(score);
+    score->doLayout();
+    score->rebuildMidiMapping();
+
+    std::vector<NoteOn> tupletNotes;
+    for (Measure* measure = score->firstMeasure(); measure; measure = measure->nextMeasure()) {
+        for (Segment* segment = measure->first(SegmentType::ChordRest); segment;
+             segment = segment->next1(SegmentType::ChordRest)) {
+            for (track_idx_t track = 0; track < measure->score()->nstaves() * VOICES; ++track) {
+                const EngravingItem* item = segment->element(track);
+                if (!item || !item->isChord()) {
+                    continue;
+                }
+                const Chord* chord = toChord(item);
+                if (!chord->tuplet()) {
+                    continue;
+                }
+                for (const Note* note : chord->notes()) {
+                    tupletNotes.push_back({ chord->tick().ticks(), static_cast<int>(note->pitch()) });
+                }
+            }
+        }
+    }
+    ASSERT_FALSE(tupletNotes.empty());
+
+    const std::vector<NoteOn> noteOns = exportNoteOns(score.get(), "testSwingTriplets.mid");
+
+    // The first chord is swung, so the exporter is definitely applying swing in this score.
+    ASSERT_GE(noteOns.size(), 2u);
+    EXPECT_EQ(noteOns[0].tick, 0);
+    EXPECT_EQ(noteOns[1].tick, 336);
+
+    for (const NoteOn& tupletNote : tupletNotes) {
+        const bool unchanged = std::any_of(noteOns.cbegin(), noteOns.cend(), [&tupletNote](const NoteOn& noteOn) {
+            return noteOn.tick == tupletNote.tick && noteOn.pitch == tupletNote.pitch;
+        });
+        EXPECT_TRUE(unchanged) << "tuplet note at tick " << tupletNote.tick << " was moved";
+    }
 }
 
 //! TODO: investigate failures
